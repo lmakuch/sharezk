@@ -1,0 +1,103 @@
+export type SecretKind = "paste" | "file";
+
+export interface CreateSecretPayload {
+  /** Base64url encoded IV + AES-GCM ciphertext. The server never sees plaintext. */
+  ciphertext: string;
+  kind: SecretKind;
+  ttlSeconds: number;
+  destroyAfterRead: boolean;
+  passwordProtected: boolean;
+}
+
+export interface CreatedSecretResponse {
+  id: string;
+  /** Returned once to the creator — required to revoke the secret early. */
+  deleteToken: string;
+}
+
+export interface SecretResponse {
+  ciphertext: string;
+  kind: SecretKind;
+  passwordProtected: boolean;
+  destroyedAfterRead: boolean;
+}
+
+async function readErrorDetail(response: Response): Promise<string | null> {
+  try {
+    const body = (await response.json()) as { error?: unknown };
+    return typeof body.error === "string" ? body.error : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function createSecret(payload: CreateSecretPayload): Promise<CreatedSecretResponse> {
+  const response = await fetch("/api/pastes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw new Error(
+      (await readErrorDetail(response)) ??
+        `Creating the secret failed with status ${response.status}.`,
+    );
+  }
+  return (await response.json()) as CreatedSecretResponse;
+}
+
+/** Revokes a secret early. Returns `false` when it is already gone. */
+export async function deleteSecret(id: string, deleteToken: string): Promise<boolean> {
+  const response = await fetch(`/api/pastes/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { "x-delete-token": deleteToken },
+  });
+  if (response.status === 204) {
+    return true;
+  }
+  if (response.status === 404) {
+    return false;
+  }
+  throw new Error(
+    (await readErrorDetail(response)) ?? `Deleting the secret failed with status ${response.status}.`,
+  );
+}
+
+async function requestSecret(id: string): Promise<SecretResponse | null> {
+  const response = await fetch(`/api/pastes/${encodeURIComponent(id)}`, { cache: "no-store" });
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new Error(
+      (await readErrorDetail(response)) ?? `Loading the secret failed with status ${response.status}.`,
+    );
+  }
+  return (await response.json()) as SecretResponse;
+}
+
+/** Per page session cache, keyed by secret id (in-flight or resolved promise). */
+const secretCache = new Map<string, Promise<SecretResponse | null>>();
+
+/**
+ * Returns `null` when the secret does not exist (anymore).
+ *
+ * Requests are deduplicated per page session. Burn-after-read secrets are
+ * deleted server-side on the first GET, so React Strict Mode's double-invoked
+ * effects (dev) or a component remount must not trigger a second request —
+ * the second one would see a 404 and show the secret as "unavailable" even
+ * though the first request already succeeded.
+ */
+export function fetchSecret(id: string): Promise<SecretResponse | null> {
+  const cached = secretCache.get(id);
+  if (cached) {
+    return cached;
+  }
+  const request = requestSecret(id).catch((error: unknown) => {
+    // Network errors stay retryable — only successful exchanges are cached.
+    secretCache.delete(id);
+    throw error;
+  });
+  secretCache.set(id, request);
+  return request;
+}

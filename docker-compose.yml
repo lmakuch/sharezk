@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sharezk
+      POSTGRES_PASSWORD: sharezk
+      POSTGRES_DB: sharezk
+    volumes:
+      - sharezk-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sharezk -d sharezk"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  app:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
+        NEXT_PUBLIC_DROPBOX_APP_KEY: ${NEXT_PUBLIC_DROPBOX_APP_KEY:-}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://sharezk:sharezk@db:5432/sharezk
+      # Optional rate limit overrides for creating secrets (per IP):
+      # RATE_LIMIT_MAX: "10"
+      # RATE_LIMIT_WINDOW_MS: "60000"
+    ports:
+      - "${APP_PORT:-3000}:3000"
+
+volumes:
+  sharezk-db:
