@@ -75,5 +75,8 @@ export async function POST(request: Request) {
         : null,
   });
 
-  return NextResponse.json({ id, deleteToken }, { status: 201 });
+  return NextResponse.json(
+    { id, deleteToken },
+    { status: 201, headers: { "Cache-Control": "no-store" } },
+  );
 }

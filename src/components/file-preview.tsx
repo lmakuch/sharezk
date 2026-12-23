@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Image, Modal, Spin, Tooltip } from "antd";
 import { FileOutlined, FilePdfOutlined, FolderOutlined } from "@ant-design/icons";
 import { indexZip, type ZipEntry } from "@/lib/zip";
@@ -161,26 +161,34 @@ export interface FilePreviewCardProps {
  * cleanup, so a URL created earlier (render / state initializer) would stay
  * revoked and images, videos or PDFs would silently fail to load.
  */
-function useObjectUrl(file: File): string | null {
+function useObjectUrl(blob: Blob): string | null {
   const [url, setUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    const objectUrl = URL.createObjectURL(file);
+    const objectUrl = URL.createObjectURL(blob);
     // Syncing state with an external browser resource (object URL): it must be
     // created per effect run, so this one targeted exception is intentional.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
-  }, [file]);
+  }, [blob]);
 
   return url;
 }
 
 export function FilePreviewCard({ file, action }: FilePreviewCardProps) {
-  const url = useObjectUrl(file);
-  const [pdfOpen, setPdfOpen] = useState(false);
-
   const kind = getPreviewKind(file);
+  // Files are unpacked from an attacker-controlled manifest, and a blob URL
+  // keeps the blob's MIME type. Serving those bytes with a manifest-supplied
+  // type inside the PDF iframe would let e.g. HTML named `*.pdf` execute in
+  // this origin — so the PDF preview source is always pinned to
+  // application/pdf. Non-PDF bytes then fail to render in the PDF viewer.
+  const previewSource = useMemo(
+    () => (kind === "pdf" ? new Blob([file], { type: "application/pdf" }) : file),
+    [file, kind],
+  );
+  const url = useObjectUrl(previewSource);
+  const [pdfOpen, setPdfOpen] = useState(false);
 
   return (
     <div className="preview-card">

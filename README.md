@@ -68,6 +68,7 @@ docker compose up --build
 | `DATABASE_URL` | PostgreSQL connection string; unset → in-memory store |
 | `ADMIN_TOKEN` | Enables the `/admin` panel; unset → panel disabled |
 | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS` | Create limit per IP (default 10 / 60 s) |
+| `TRUST_PROXY_HOPS` | Reverse-proxy hops whose `X-Forwarded-For` entries are trusted for the rate-limit client IP (default 1 = rightmost entry; set 0 when exposed directly) |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Google Drive *Save to cloud* (build-time) |
 | `NEXT_PUBLIC_DROPBOX_APP_KEY` | Dropbox *Save to cloud* (build-time) |
 
@@ -78,6 +79,7 @@ See [`.env.example`](.env.example) for details.
 - [Architecture](docs/architecture.md) — zero-knowledge flow, formats, viewer behavior,
   admin panel, storage
 - [API](docs/api.md) — endpoints and payloads
+- [Security review](docs/security-review.md) — crafted-paste audit findings, fixes and probes
 - [Docker](docs/docker.md) — compose setup, images, Docker Hub publishing
 - [Vercel](docs/vercel.md) — serverless deployment (Neon PostgreSQL, limits)
 - [Development](docs/development.md) — project structure, scripts

@@ -1,6 +1,9 @@
 # API
 
-All endpoints are rate limited per IP (`429` + `Retry-After`).
+All endpoints are rate limited per IP (`429` + `Retry-After`). The client IP is
+read from the rightmost `X-Forwarded-For` entry (the address the closest
+reverse proxy saw); `TRUST_PROXY_HOPS` adjusts how many proxy hops are trusted.
+Secret responses are sent with `Cache-Control: no-store`.
 
 ## Secrets
 

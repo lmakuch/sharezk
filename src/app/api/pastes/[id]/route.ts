@@ -7,6 +7,9 @@ const READ_LIMIT_WINDOW_MS = 60_000;
 const DELETE_LIMIT_MAX = 30;
 const DELETE_LIMIT_WINDOW_MS = 60_000;
 
+// Secret payloads and metadata must never be cached by browsers or proxies.
+const NO_STORE = { "Cache-Control": "no-store" };
+
 export async function GET(request: Request, context: RouteContext<"/api/pastes/[id]">) {
   const limit = checkRateLimit(
     `read:${getClientKey(request)}`,
@@ -23,15 +26,18 @@ export async function GET(request: Request, context: RouteContext<"/api/pastes/[
     if (!metadata) {
       return NextResponse.json(
         { error: "This secret does not exist or has already been destroyed." },
-        { status: 404 },
+        { status: 404, headers: NO_STORE },
       );
     }
-    return NextResponse.json({
-      kind: metadata.kind,
-      passwordProtected: metadata.passwordProtected,
-      destroyAfterRead: metadata.destroyAfterRead,
-      maxViews: metadata.maxViews,
-    });
+    return NextResponse.json(
+      {
+        kind: metadata.kind,
+        passwordProtected: metadata.passwordProtected,
+        destroyAfterRead: metadata.destroyAfterRead,
+        maxViews: metadata.maxViews,
+      },
+      { headers: NO_STORE },
+    );
   }
 
   const paste = await consumePaste(id);
@@ -39,17 +45,20 @@ export async function GET(request: Request, context: RouteContext<"/api/pastes/[
   if (!paste) {
     return NextResponse.json(
       { error: "This secret does not exist or has already been destroyed." },
-      { status: 404 },
+      { status: 404, headers: NO_STORE },
     );
   }
 
-  return NextResponse.json({
-    ciphertext: paste.ciphertext,
-    kind: paste.kind,
-    passwordProtected: paste.passwordProtected,
-    destroyedAfterRead: paste.destroyAfterRead,
-    remainingViews: paste.maxViews,
-  });
+  return NextResponse.json(
+    {
+      ciphertext: paste.ciphertext,
+      kind: paste.kind,
+      passwordProtected: paste.passwordProtected,
+      destroyedAfterRead: paste.destroyAfterRead,
+      remainingViews: paste.maxViews,
+    },
+    { headers: NO_STORE },
+  );
 }
 
 /** Revokes a secret early. The creator authenticates with the delete token. */
@@ -77,5 +86,5 @@ export async function DELETE(request: Request, context: RouteContext<"/api/paste
     );
   }
 
-  return new NextResponse(null, { status: 204 });
+  return new NextResponse(null, { status: 204, headers: NO_STORE });
 }

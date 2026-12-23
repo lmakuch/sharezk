@@ -42,6 +42,36 @@ export interface UnpackedBundle {
 
 const MAGIC = [0x53, 0x5a, 0x4b, 0x31]; // "SZK1"
 const HEADER_LENGTH = 8;
+const MIME_TYPE_PATTERN = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/;
+const PDF_EXTENSION = /\.pdf$/i;
+
+/**
+ * Manifest entries come from the (encrypted but attacker-controlled) payload.
+ * The preview renders `*.pdf` names inside an iframe, so the recorded MIME type
+ * must never contradict that decision — otherwise HTML/SVG bytes named `*.pdf`
+ * would be loaded as a document. Unknown or malformed types fall back to
+ * octet-stream; `*.pdf` names are always served as application/pdf.
+ */
+function sanitizeMimeType(value: unknown, name: string): string {
+  if (PDF_EXTENSION.test(name)) {
+    return "application/pdf";
+  }
+  const candidate = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return MIME_TYPE_PATTERN.test(candidate) ? candidate : "application/octet-stream";
+}
+
+function sliceFileBytes(
+  payload: Uint8Array<ArrayBuffer>,
+  dataStart: number,
+  offset: unknown,
+  size: unknown,
+): Uint8Array<ArrayBuffer> {
+  const rawOffset = typeof offset === "number" && Number.isFinite(offset) ? Math.max(0, offset) : 0;
+  const rawSize = typeof size === "number" && Number.isFinite(size) ? Math.max(0, size) : 0;
+  const start = Math.min(payload.byteLength, dataStart + rawOffset);
+  const end = Math.min(payload.byteLength, start + rawSize);
+  return payload.slice(start, end);
+}
 
 export function packFiles(files: BundleFileInput[], note?: string): Uint8Array<ArrayBuffer> {
   let dataLength = 0;
@@ -84,21 +114,33 @@ export function unpackFiles(payload: Uint8Array<ArrayBuffer>): UnpackedBundle {
   const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
   const manifestLength = view.getUint32(4, true);
   const dataStart = HEADER_LENGTH + manifestLength;
-  const manifest = JSON.parse(
+  const parsed: unknown = JSON.parse(
     new TextDecoder().decode(payload.slice(HEADER_LENGTH, dataStart)),
-  ) as BundleManifest;
+  );
 
-  if (manifest.version !== 1 || !Array.isArray(manifest.files)) {
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    (parsed as { version?: unknown }).version !== 1 ||
+    !Array.isArray((parsed as { files?: unknown }).files)
+  ) {
     throw new Error("Unsupported bundle version.");
   }
+  const manifest = parsed as { files: unknown[]; note?: unknown };
 
   return {
-    files: manifest.files.map((entry) => ({
-      name: entry.name,
-      type: entry.type,
-      bytes: payload.slice(dataStart + entry.offset, dataStart + entry.offset + entry.size),
-    })),
-    note:
-      typeof manifest.note === "string" && manifest.note.length > 0 ? manifest.note : undefined,
+    files: manifest.files.map((entry) => {
+      if (typeof entry !== "object" || entry === null) {
+        throw new Error("Invalid bundle manifest.");
+      }
+      const { name, type, offset, size } = entry as Partial<BundleManifestEntry>;
+      const fileName = typeof name === "string" && name.length > 0 ? name : "file";
+      return {
+        name: fileName,
+        type: sanitizeMimeType(type, fileName),
+        bytes: sliceFileBytes(payload, dataStart, offset, size),
+      };
+    }),
+    note: typeof manifest.note === "string" && manifest.note.length > 0 ? manifest.note : undefined,
   };
 }
