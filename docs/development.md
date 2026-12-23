@@ -57,7 +57,7 @@ Unit tests live next to the code (`src/lib/*.test.ts`, Vitest); end-to-end specs
 | `npm run build`     | Create a production build           |
 | `npm run start`     | Serve the production build          |
 | `npm run lint`      | Run ESLint (flat config, ESLint 10) |
-| `npm run typecheck` | Run `tsc --noEmit`                  |
+| `npm run typecheck` | Typecheck (next typegen + tsc)      |
 | `npm test`          | Run the unit tests (Vitest)         |
 | `npm run test:e2e`  | Run the Playwright E2E tests        |
 
