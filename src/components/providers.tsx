@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { App as AntdApp, ConfigProvider, theme } from "antd";
 import enUS from "antd/locale/en_US";
-import { themeConfig } from "@/theme/theme";
+import { darkThemeConfig, themeConfig } from "@/theme/theme";
 import {
   applyThemeMode,
   getServerThemeMode,
@@ -21,7 +21,7 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <ConfigProvider
       theme={{
-        ...themeConfig,
+        ...(mode === "dark" ? darkThemeConfig : themeConfig),
         algorithm: mode === "dark" ? theme.darkAlgorithm : theme.defaultAlgorithm,
       }}
       locale={enUS}

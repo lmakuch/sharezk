@@ -115,6 +115,8 @@ interface OptionRowProps {
   control: ReactNode;
   active?: boolean;
   onToggle?: () => void;
+  /** Stack the control below the text on narrow screens (for wide controls). */
+  stackOnMobile?: boolean;
   children?: ReactNode;
 }
 
@@ -125,13 +127,15 @@ function OptionRow({
   control,
   active = true,
   onToggle,
+  stackOnMobile = false,
   children,
 }: OptionRowProps) {
   const { token } = theme.useToken();
 
   return (
-    <div className="option-row" style={{ padding: "14px 16px" }}>
+    <div className={stackOnMobile ? "option-row option-row-stacked" : "option-row"}>
       <Flex
+        className="option-row-content"
         align="center"
         justify="space-between"
         gap={16}
@@ -141,7 +145,7 @@ function OptionRow({
           userSelect: onToggle ? "none" : undefined,
         }}
       >
-        <Flex align="center" gap={12} style={{ minWidth: 0 }}>
+        <Flex className="option-row-main" align="center" gap={12}>
           <span
             aria-hidden
             style={{
@@ -159,7 +163,7 @@ function OptionRow({
           >
             {icon}
           </span>
-          <div style={{ minWidth: 0 }}>
+          <div className="option-row-text">
             <Text strong style={{ display: "block" }}>
               {title}
             </Text>
@@ -168,11 +172,11 @@ function OptionRow({
             </Text>
           </div>
         </Flex>
-        <div style={{ flexShrink: 0 }} onClick={(event) => event.stopPropagation()}>
+        <div className="option-row-control" onClick={(event) => event.stopPropagation()}>
           {control}
         </div>
       </Flex>
-      {children ? <div style={{ paddingLeft: 46, marginTop: 12 }}>{children}</div> : null}
+      {children ? <div className="option-row-children">{children}</div> : null}
     </div>
   );
 }
@@ -632,20 +636,21 @@ export function CreateSecret() {
                   icon={<ClockCircleOutlined />}
                   title="Delete after"
                   description="The secret is removed after this time — or after a maximum number of views."
+                  stackOnMobile
                   control={
-                    <Flex align="center" gap={8}>
+                    <Flex className="option-row-inline" align="center" gap={8}>
                       <Form.Item name="maxViews" noStyle>
                         <InputNumber
+                          className="option-max-views"
                           min={1}
                           max={1000}
                           precision={0}
                           placeholder="∞ views"
                           disabled={destroyAfterRead}
-                          style={{ width: 104 }}
                         />
                       </Form.Item>
                       <Form.Item name="ttl" noStyle>
-                        <Select options={ttlOptions} style={{ width: 128 }} />
+                        <Select className="option-ttl" options={ttlOptions} />
                       </Form.Item>
                     </Flex>
                   }
@@ -699,10 +704,11 @@ export function CreateSecret() {
                     icon={<FileMarkdownOutlined />}
                     title="Format"
                     description="Text is stored as-is · Source shows the line-numbered editor · Markdown adds a live preview."
+                    stackOnMobile
                     control={
                       <Form.Item name="format" noStyle>
                         <Select
-                          style={{ width: 128 }}
+                          className="option-format"
                           options={[
                             { value: "text", label: "Text" },
                             { value: "source", label: "Source" },

@@ -55,4 +55,10 @@ export function setThemeMode(mode: ThemeMode): void {
 export function applyThemeMode(mode: ThemeMode): void {
   document.documentElement.dataset.theme = mode;
   document.documentElement.style.colorScheme = mode;
+  // Keep the browser chrome (status bar / address bar) in sync with the toggle,
+  // not only with the system preference.
+  const themeColor = mode === "dark" ? "#0a1022" : "#f4f5f9";
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    meta.content = themeColor;
+  }
 }
