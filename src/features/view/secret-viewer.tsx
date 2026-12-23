@@ -28,6 +28,7 @@ import {
   PlusOutlined,
   ReloadOutlined,
   RetweetOutlined,
+  ShareAltOutlined,
 } from "@ant-design/icons";
 import { FilePreviewCard, FilePreviewGrid } from "@/components/file-preview";
 import { MarkdownView } from "@/components/markdown-view";
@@ -48,6 +49,7 @@ import {
 import { decodeBase64Url, decryptBytes, deriveKey, importKey } from "@/lib/crypto";
 import { unpackPaste } from "@/lib/paste-payload";
 import { setRepostDraft } from "@/lib/repost";
+import { shareLink as shareSecretLink, useCanWebShare } from "@/lib/share";
 import { createZip } from "@/lib/zip";
 
 const { Text, Title } = Typography;
@@ -105,6 +107,7 @@ const openedBurnSecrets = new Set<string>();
 
 export function SecretViewer({ pasteId }: { pasteId: string }) {
   const { message } = App.useApp();
+  const canShare = useCanWebShare();
   const router = useRouter();
   const [state, setState] = useState<ViewerState>({ status: "loading" });
   const [password, setPassword] = useState("");
@@ -324,6 +327,17 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
       message.success("Copied to clipboard.");
     } catch {
       message.error("Copying to the clipboard failed.");
+    }
+  };
+
+  const handleShare = async () => {
+    if (state.status !== "ready") {
+      return;
+    }
+    try {
+      await shareSecretLink(state.shareLink);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "Sharing failed.");
     }
   };
 
@@ -599,14 +613,26 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
                 </Button>
               </Tooltip>
             ) : (
-              <Button
-                icon={<LinkOutlined />}
-                onClick={() => {
-                  void handleCopy(shareLink);
-                }}
-              >
-                Copy link
-              </Button>
+              <>
+                <Button
+                  icon={<LinkOutlined />}
+                  onClick={() => {
+                    void handleCopy(shareLink);
+                  }}
+                >
+                  Copy link
+                </Button>
+                {canShare ? (
+                  <Button
+                    icon={<ShareAltOutlined />}
+                    onClick={() => {
+                      void handleShare();
+                    }}
+                  >
+                    Share
+                  </Button>
+                ) : null}
+              </>
             )}
           </Flex>
         }

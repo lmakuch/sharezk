@@ -11,12 +11,15 @@ src/
 │   ├── admin/page.tsx          # "/admin" admin panel
 │   ├── api/pastes/route.ts     # POST: store a secret
 │   ├── api/pastes/[id]/route.ts# GET / peek / delete a secret
-│   ├── api/admin/              # login/logout, list/delete secrets, prune
+│   ├── api/config/route.ts     # GET: public upload limits
+│   ├── api/admin/              # login/logout, secrets, limits, prune
 │   ├── api/health/route.ts     # GET: container health probe
+│   ├── error.tsx               # Error boundary for unexpected failures
 │   └── not-found.tsx
 ├── components/
 │   ├── providers.tsx           # ConfigProvider (theme + locale) + antd App
 │   ├── github-link.tsx         # Fixed GitHub icon linking to the repo
+│   ├── theme-toggle.tsx        # Light/dark mode switch
 │   └── file-preview.tsx        # Preview cards: image / video / audio / ZIP / text
 ├── features/
 │   ├── create/create-secret.tsx # Create form: mode toggle, input, settings
@@ -31,12 +34,20 @@ src/
 │   ├── repost.ts               # In-memory repost handoff (viewer → create form)
 │   ├── zip.ts                  # Minimal ZIP reader + writer (index, create)
 │   ├── api.ts                  # Typed fetch client
+│   ├── config.ts               # Public limits fetch (client)
 │   ├── admin-api.ts            # Admin fetch client
 │   ├── admin-auth.ts           # Admin token/session helpers (server only)
+│   ├── limits.ts               # Shared upload limits + validation
+│   ├── share.ts                # Web Share API helpers
+│   ├── theme-mode.ts           # Light/dark mode store
 │   ├── rate-limit.ts           # In-memory fixed-window rate limiter
 │   └── store.ts                # Server-side store (PostgreSQL, in-memory fallback)
-└── theme/theme.ts              # antd design tokens
+├── theme/theme.ts              # antd design tokens
+e2e/                            # Playwright end-to-end specs
 ```
+
+Unit tests live next to the code (`src/lib/*.test.ts`, Vitest); end-to-end specs live in
+`e2e/` and use the config in `playwright.config.ts` (builds and serves on port 3100).
 
 ## Scripts
 
@@ -48,6 +59,7 @@ src/
 | `npm run lint`      | Run ESLint (flat config, ESLint 10) |
 | `npm run typecheck` | Run `tsc --noEmit`                  |
 | `npm test`          | Run the unit tests (Vitest)         |
+| `npm run test:e2e`  | Run the Playwright E2E tests        |
 
 ## Configuration
 

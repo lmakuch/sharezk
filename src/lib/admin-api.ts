@@ -1,4 +1,5 @@
 import { readErrorDetail, type SecretKind } from "@/lib/api";
+import type { AppLimits } from "@/lib/limits";
 
 export interface AdminSecret {
   id: string;
@@ -16,6 +17,7 @@ export interface AdminSecretsResponse {
   /** Server timestamp of the snapshot, used to classify expired rows. */
   now: number;
   items: AdminSecret[];
+  limits: AppLimits;
 }
 
 /** `"unauthorized"` means login required, `"disabled"` means no ADMIN_TOKEN set. */
@@ -90,4 +92,22 @@ export async function pruneAdminSecrets(): Promise<number> {
   }
   const body = (await response.json()) as { removed?: unknown };
   return typeof body.removed === "number" ? body.removed : 0;
+}
+
+export async function updateAdminLimits(limits: AppLimits): Promise<AppLimits> {
+  const response = await fetch("/api/admin/limits", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(limits),
+  });
+  if (response.status === 401) {
+    throw new Error("Your admin session has expired. Sign in again.");
+  }
+  if (!response.ok) {
+    throw new Error(
+      (await readErrorDetail(response)) ??
+        `Saving the limits failed with status ${response.status}.`,
+    );
+  }
+  return (await response.json()) as AppLimits;
 }

@@ -37,10 +37,13 @@ import {
   QrcodeOutlined,
   SafetyCertificateOutlined,
   SendOutlined,
+  ShareAltOutlined,
   XOutlined,
 } from "@ant-design/icons";
 import { FilePreviewCard, FilePreviewGrid } from "@/components/file-preview";
 import { createSecret, deleteSecret } from "@/lib/api";
+import { fetchLimits } from "@/lib/config";
+import { DEFAULT_LIMITS, formatMegabytes, type AppLimits } from "@/lib/limits";
 import { MarkdownEditor } from "@/features/create/markdown-editor";
 import { packFiles } from "@/lib/bundle";
 import {
@@ -54,6 +57,7 @@ import {
 import { stripMetadata } from "@/lib/metadata";
 import { packPaste } from "@/lib/paste-payload";
 import { clearRepostDraft, peekRepostDraft } from "@/lib/repost";
+import { shareLink, useCanWebShare } from "@/lib/share";
 import type { RcFile } from "antd/es/upload/interface";
 
 const { Text } = Typography;
@@ -80,9 +84,6 @@ interface CreatedSecret {
   destroyAfterRead: boolean;
   passwordProtected: boolean;
 }
-
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
-const MAX_TOTAL_SIZE = 25 * 1024 * 1024;
 
 const ttlOptions = [
   { value: 3600, label: "1 hour" },
@@ -194,6 +195,7 @@ function OptionRow({
 
 export function CreateSecret() {
   const { message } = App.useApp();
+  const canShare = useCanWebShare();
   const [form] = Form.useForm<CreateFormValues>();
   const [mode, setMode] = useState<UploadMode>(() => peekRepostDraft()?.mode ?? "paste");
   const [text, setText] = useState(() => {
@@ -218,10 +220,28 @@ export function CreateSecret() {
   const [qrOpen, setQrOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleted, setDeleted] = useState(false);
+  const [limits, setLimits] = useState<AppLimits>(DEFAULT_LIMITS);
 
   // A repost draft is picked up once — reloading the page starts clean.
   useEffect(() => {
     clearRepostDraft();
+  }, []);
+
+  // Upload limits are admin-configurable; pick up the active values once.
+  useEffect(() => {
+    let cancelled = false;
+
+    const load = async () => {
+      const fetched = await fetchLimits();
+      if (!cancelled) {
+        setLimits(fetched);
+      }
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const destroyAfterRead = Form.useWatch("destroyAfterRead", form) ?? false;
@@ -231,7 +251,7 @@ export function CreateSecret() {
   const emailEnabled = Form.useWatch("emailEnabled", form) ?? false;
 
   const fileTotalSize = fileList.reduce((sum, item) => sum + (item.originFileObj?.size ?? 0), 0);
-  const totalTooLarge = mode === "file" && fileTotalSize > MAX_TOTAL_SIZE;
+  const totalTooLarge = mode === "file" && fileTotalSize > limits.maxTotalSizeBytes;
   const hasContent =
     mode === "paste" ? text.trim().length > 0 : fileList.length > 0 && !totalTooLarge;
   const mailtoHref = created ? buildMailto(created.email ?? "", created.link) : undefined;
@@ -365,6 +385,17 @@ export function CreateSecret() {
     }
   };
 
+  const handleShare = async () => {
+    if (!created) {
+      return;
+    }
+    try {
+      await shareLink(created.link, "A secret was shared with you via sharezk.");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "Sharing failed.");
+    }
+  };
+
   const handleReset = () => {
     setCreated(null);
     setMode("paste");
@@ -430,6 +461,16 @@ export function CreateSecret() {
                   <Button icon={<QrcodeOutlined />} onClick={() => setQrOpen(true)}>
                     QR code
                   </Button>
+                  {canShare ? (
+                    <Button
+                      icon={<ShareAltOutlined />}
+                      onClick={() => {
+                        void handleShare();
+                      }}
+                    >
+                      Share
+                    </Button>
+                  ) : null}
                   <Button icon={<SendOutlined />} href={mailtoHref}>
                     Send via email
                   </Button>
@@ -540,8 +581,10 @@ export function CreateSecret() {
                     showUploadList={false}
                     fileList={fileList}
                     beforeUpload={(file) => {
-                      if (file.size > MAX_FILE_SIZE) {
-                        message.error(`${file.name} is larger than 10 MB.`);
+                      if (file.size > limits.maxFileSizeBytes) {
+                        message.error(
+                          `${file.name} is larger than ${formatMegabytes(limits.maxFileSizeBytes)}.`,
+                        );
                         return Upload.LIST_IGNORE;
                       }
                       return false;
@@ -553,8 +596,9 @@ export function CreateSecret() {
                     </p>
                     <p className="ant-upload-text">Click or drag files to this area</p>
                     <p className="ant-upload-hint">
-                      Up to 10 MB per file, 25 MB in total — encrypted in your browser before
-                      upload
+                      Up to {formatMegabytes(limits.maxFileSizeBytes)} per file,{" "}
+                      {formatMegabytes(limits.maxTotalSizeBytes)} in total — encrypted in your
+                      browser before upload
                     </p>
                   </Upload.Dragger>
 
@@ -584,8 +628,9 @@ export function CreateSecret() {
                           type="danger"
                           style={{ display: "block", marginTop: 8, fontSize: 12 }}
                         >
-                          The selected files exceed the 25 MB limit. Remove some files to
-                          continue.
+                          The selected files exceed the{" "}
+                          {formatMegabytes(limits.maxTotalSizeBytes)} limit. Remove some files
+                          to continue.
                         </Text>
                       ) : null}
                     </div>

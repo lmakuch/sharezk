@@ -4,6 +4,7 @@ import { AntdRegistry } from "@ant-design/nextjs-registry";
 import "antd/dist/reset.css";
 import { Providers } from "@/components/providers";
 import { GithubLink } from "@/components/github-link";
+import { ThemeToggle } from "@/components/theme-toggle";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <AntdRegistry>
           <Providers>
             {children}
+            <ThemeToggle />
             <GithubLink />
           </Providers>
         </AntdRegistry>

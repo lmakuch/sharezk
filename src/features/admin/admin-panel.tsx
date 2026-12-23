@@ -9,6 +9,7 @@ import {
   Card,
   Flex,
   Input,
+  InputNumber,
   Popconfirm,
   Result,
   Spin,
@@ -34,6 +35,7 @@ import {
   deleteAdminSecret,
   fetchAdminSecrets,
   pruneAdminSecrets,
+  updateAdminLimits,
   type AdminSecret,
   type AdminSecretsLookup,
 } from "@/lib/admin-api";
@@ -78,6 +80,14 @@ function formatBytes(bytes: number): string {
   return `${value.toFixed(value >= 100 ? 0 : 1)} ${units[unitIndex]}`;
 }
 
+function bytesToMegabytes(bytes: number): number {
+  return Number((bytes / (1024 * 1024)).toFixed(2));
+}
+
+function megabytesToBytes(megabytes: number): number {
+  return Math.round(megabytes * 1024 * 1024);
+}
+
 export function AdminPanel() {
   const { message } = App.useApp();
   const [phase, setPhase] = useState<Phase>("loading");
@@ -89,6 +99,9 @@ export function AdminPanel() {
   const [refreshing, setRefreshing] = useState(false);
   const [pruning, setPruning] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [fileLimitMb, setFileLimitMb] = useState<number | null>(10);
+  const [totalLimitMb, setTotalLimitMb] = useState<number | null>(25);
+  const [savingLimits, setSavingLimits] = useState(false);
 
   const applyLookup = useCallback((result: AdminSecretsLookup) => {
     if (result === "disabled") {
@@ -102,6 +115,8 @@ export function AdminPanel() {
     setItems(result.items);
     setStorage(result.storage);
     setSnapshotAt(result.now);
+    setFileLimitMb(bytesToMegabytes(result.limits.maxFileSizeBytes));
+    setTotalLimitMb(bytesToMegabytes(result.limits.maxTotalSizeBytes));
     setPhase("ready");
   }, []);
 
@@ -133,6 +148,8 @@ export function AdminPanel() {
         setItems(result.items);
         setStorage(result.storage);
         setSnapshotAt(result.now);
+        setFileLimitMb(bytesToMegabytes(result.limits.maxFileSizeBytes));
+        setTotalLimitMb(bytesToMegabytes(result.limits.maxTotalSizeBytes));
         setPhase("ready");
       } catch {
         if (!cancelled) {
@@ -226,6 +243,30 @@ export function AdminPanel() {
       message.error(error instanceof Error ? error.message : "Deleting the secret failed.");
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const handleSaveLimits = async () => {
+    if (savingLimits) {
+      return;
+    }
+    if (fileLimitMb === null || totalLimitMb === null) {
+      message.warning("Enter both limits first.");
+      return;
+    }
+    setSavingLimits(true);
+    try {
+      const saved = await updateAdminLimits({
+        maxFileSizeBytes: megabytesToBytes(fileLimitMb),
+        maxTotalSizeBytes: megabytesToBytes(totalLimitMb),
+      });
+      setFileLimitMb(bytesToMegabytes(saved.maxFileSizeBytes));
+      setTotalLimitMb(bytesToMegabytes(saved.maxTotalSizeBytes));
+      message.success("Upload limits saved.");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "Saving the limits failed.");
+    } finally {
+      setSavingLimits(false);
     }
   };
 
@@ -499,6 +540,56 @@ export function AdminPanel() {
               <Statistic title="Expired" value={expired} />
             </Card>
           </Flex>
+
+          <Card
+            size="small"
+            title="Upload limits"
+            extra={
+              <Button
+                type="primary"
+                size="small"
+                loading={savingLimits}
+                onClick={() => {
+                  void handleSaveLimits();
+                }}
+              >
+                Save limits
+              </Button>
+            }
+          >
+            <Flex gap={16} wrap align="center">
+              <Flex vertical gap={4}>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  Max size per file
+                </Text>
+                <InputNumber
+                  min={0.01}
+                  step={1}
+                  value={fileLimitMb}
+                  onChange={setFileLimitMb}
+                  addonAfter="MB"
+                  style={{ width: 170 }}
+                />
+              </Flex>
+              <Flex vertical gap={4}>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  Max total size
+                </Text>
+                <InputNumber
+                  min={0.01}
+                  step={1}
+                  value={totalLimitMb}
+                  onChange={setTotalLimitMb}
+                  addonAfter="MB"
+                  style={{ width: 170 }}
+                />
+              </Flex>
+              <Text type="secondary" style={{ fontSize: 11, maxWidth: 380 }}>
+                Applies immediately to new secrets — the create form picks these values up
+                from /api/config. Keep them below your hosting limit (e.g. 4.5 MB on Vercel).
+              </Text>
+            </Flex>
+          </Card>
 
           <Alert
             type="info"

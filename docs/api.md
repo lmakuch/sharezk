@@ -7,7 +7,7 @@ All endpoints are rate limited per IP (`429` + `Retry-After`).
 - `POST /api/pastes` — store a secret
   - body: `{ ciphertext, kind, ttlSeconds, destroyAfterRead, passwordProtected }`
   - response: `{ id, deleteToken }` (`deleteToken` is returned once; the server stores only
-    its SHA-256)
+    its SHA-256); `413` when the ciphertext exceeds the configured size limit
 - `GET /api/pastes/:id` — returns the secret once (atomically deletes it when
   `destroyAfterRead` is set); `404` when expired or unknown
 - `GET /api/pastes/:id?peek=1` — metadata-only lookup (`kind`, `passwordProtected`,
@@ -23,6 +23,14 @@ All endpoints are rate limited per IP (`429` + `Retry-After`).
 - `POST /api/admin/login` — `{ token }` → sets the HttpOnly session cookie; `401` on a wrong
   token, `429` when rate limited
 - `POST /api/admin/logout` — clears the session cookie
-- `GET /api/admin/secrets` — `{ storage, now, items }` metadata of all stored secrets
+- `GET /api/admin/secrets` — `{ storage, now, items, limits }` metadata of all stored secrets
 - `DELETE /api/admin/secrets/:id` — revoke without a delete token (`204` / `404`)
 - `POST /api/admin/prune` — delete expired rows → `{ removed }`
+- `GET /api/admin/limits` · `PUT /api/admin/limits` — read/update the upload limits
+  (`{ maxFileSizeBytes, maxTotalSizeBytes }`, whole bytes between 1 KB and 100 MB, total at
+  least as large as a single file)
+
+## Config
+
+- `GET /api/config` — public upload limits (`{ maxFileSizeBytes, maxTotalSizeBytes }`), used
+  by the create form before encrypting

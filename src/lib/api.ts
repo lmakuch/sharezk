@@ -45,9 +45,12 @@ export async function createSecret(payload: CreateSecretPayload): Promise<Create
     body: JSON.stringify(payload),
   });
   if (!response.ok) {
+    const detail = await readErrorDetail(response);
     throw new Error(
-      (await readErrorDetail(response)) ??
-        `Creating the secret failed with status ${response.status}.`,
+      detail ??
+        (response.status === 413
+          ? "The secret is too large for this deployment."
+          : `Creating the secret failed with status ${response.status}.`),
     );
   }
   return (await response.json()) as CreatedSecretResponse;

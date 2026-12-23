@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminGuard } from "@/lib/admin-auth";
-import { getStorageKind, listPastes } from "@/lib/store";
+import { getLimits, getStorageKind, listPastes } from "@/lib/store";
 
 /** Lists metadata of all stored secrets for the admin panel. */
 export async function GET() {
@@ -13,5 +13,6 @@ export async function GET() {
     storage: getStorageKind(),
     now: Date.now(),
     items: await listPastes(),
+    limits: await getLimits(),
   });
 }

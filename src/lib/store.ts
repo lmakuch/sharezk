@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Pool } from "pg";
+import { DEFAULT_LIMITS, parseLimits, type AppLimits } from "@/lib/limits";
 
 /**
  * Paste store.
@@ -76,6 +77,7 @@ interface PgState {
 const globalForStore = globalThis as typeof globalThis & {
   __sharezkPg?: PgState;
   __sharezkMemory?: Map<string, MemoryRow>;
+  __sharezkSettings?: Map<string, string>;
 };
 
 function getPg(): PgState | null {
@@ -104,6 +106,12 @@ async function ensureSchema(pool: Pool): Promise<void> {
     )
   `);
   await pool.query("CREATE INDEX IF NOT EXISTS pastes_expires_at_idx ON pastes (expires_at)");
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )
+  `);
 }
 
 function rowToPaste(row: PasteRow): StoredPaste {
@@ -393,4 +401,55 @@ export async function pruneExpiredPastes(): Promise<number> {
 /** Which backend the store currently uses (shown in the admin panel). */
 export function getStorageKind(): "postgres" | "memory" {
   return process.env.DATABASE_URL ? "postgres" : "memory";
+}
+
+// --- Settings ---------------------------------------------------------------
+
+const LIMITS_KEY = "limits";
+
+function getMemorySettings(): Map<string, string> {
+  if (!globalForStore.__sharezkSettings) {
+    globalForStore.__sharezkSettings = new Map();
+  }
+  return globalForStore.__sharezkSettings;
+}
+
+function parseStoredLimits(raw: string | undefined): AppLimits {
+  if (!raw) {
+    return DEFAULT_LIMITS;
+  }
+  try {
+    return parseLimits(JSON.parse(raw)) ?? DEFAULT_LIMITS;
+  } catch {
+    return DEFAULT_LIMITS;
+  }
+}
+
+/** Effective upload limits (admin-editable; defaults from `src/lib/limits.ts`). */
+export async function getLimits(): Promise<AppLimits> {
+  const pg = getPg();
+  if (pg) {
+    await pg.schema;
+    const result = await pg.pool.query("SELECT value FROM settings WHERE key = $1", [LIMITS_KEY]);
+    const raw = (result.rows[0] as { value?: string } | undefined)?.value;
+    return parseStoredLimits(raw);
+  }
+  return parseStoredLimits(getMemorySettings().get(LIMITS_KEY));
+}
+
+/** Persists new upload limits; expects already-validated input. */
+export async function setLimits(limits: AppLimits): Promise<AppLimits> {
+  const value = JSON.stringify(limits);
+  const pg = getPg();
+  if (pg) {
+    await pg.schema;
+    await pg.pool.query(
+      `INSERT INTO settings (key, value) VALUES ($1, $2)
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      [LIMITS_KEY, value],
+    );
+    return limits;
+  }
+  getMemorySettings().set(LIMITS_KEY, value);
+  return limits;
 }

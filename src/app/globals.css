@@ -32,20 +32,22 @@ body {
   padding-bottom: 32px;
 }
 
-.github-link {
+.github-link,
+.theme-toggle {
   position: fixed;
   top: 12px;
-  right: 12px;
   z-index: 10;
   display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
+  padding: 0;
   border: 1px solid rgba(17, 24, 39, 0.1);
   border-radius: 50%;
   background-color: #ffffff;
   color: #6b7280;
   font-size: 19px;
+  cursor: pointer;
   box-shadow: 0 1px 2px rgba(17, 24, 39, 0.06);
   transition:
     color 0.2s ease,
@@ -53,19 +55,30 @@ body {
     box-shadow 0.2s ease;
 }
 
-.github-link:hover {
+.github-link {
+  right: 56px;
+}
+
+.theme-toggle {
+  right: 12px;
+}
+
+.github-link:hover,
+.theme-toggle:hover {
   color: #fb462b;
   border-color: rgba(251, 70, 43, 0.45);
   box-shadow: 0 0 0 3px rgba(251, 70, 43, 0.08);
 }
 
-.github-link:focus-visible {
+.github-link:focus-visible,
+.theme-toggle:focus-visible {
   outline: 2px solid rgba(251, 70, 43, 0.55);
   outline-offset: 2px;
 }
 
 @media (max-width: 680px) {
-  .github-link {
+  .github-link,
+  .theme-toggle {
     display: none;
   }
 }
@@ -724,5 +737,159 @@ body {
   flex-shrink: 0;
   font-size: 11px;
   color: #8b91a3;
+}
+
+/* --- Dark theme ----------------------------------------------------------- */
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+html[data-theme="dark"] body {
+  background-color: #0f1117;
+  color: #e6e8ee;
+}
+
+html[data-theme="dark"] .github-link,
+html[data-theme="dark"] .theme-toggle {
+  border-color: rgba(255, 255, 255, 0.12);
+  background-color: #161922;
+  box-shadow: none;
+}
+
+html[data-theme="dark"] .settings-panel {
+  border-color: rgba(255, 255, 255, 0.08);
+  background-color: #161922;
+}
+
+html[data-theme="dark"] .settings-panel .option-row + .option-row,
+html[data-theme="dark"] .settings-panel .option-row + .settings-pair,
+html[data-theme="dark"] .settings-panel .settings-pair + .option-row {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .settings-pair .option-row + .option-row {
+  border-top-color: transparent;
+  border-left-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .settings-panel .option-row:hover {
+  background-color: rgba(251, 70, 43, 0.08);
+}
+
+html[data-theme="dark"] .link-pill {
+  border-color: rgba(255, 255, 255, 0.12);
+  background-color: #1c2029;
+}
+
+html[data-theme="dark"] .link-pill:hover {
+  background-color: rgba(251, 70, 43, 0.12);
+}
+
+html[data-theme="dark"] .link-pill-url {
+  color: #e6e8ee;
+}
+
+html[data-theme="dark"] .secret-note {
+  background-color: #1c2029;
+  color: #e6e8ee;
+}
+
+html[data-theme="dark"] .secret-paste-box,
+html[data-theme="dark"] .paste-code,
+html[data-theme="dark"] .markdown-editor,
+html[data-theme="dark"] .preview-card {
+  border-color: rgba(255, 255, 255, 0.12);
+  background-color: #161922;
+}
+
+html[data-theme="dark"] .paste-code-line {
+  background-color: #161922;
+}
+
+html[data-theme="dark"] .paste-code-line:nth-child(even) {
+  background-color: #1b1f2a;
+}
+
+html[data-theme="dark"] .paste-code-ln {
+  border-right-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .paste-code-text,
+html[data-theme="dark"] .markdown-body,
+html[data-theme="dark"] .preview-card-name,
+html[data-theme="dark"] .text-preview,
+html[data-theme="dark"] .zip-entry {
+  color: #e6e8ee;
+}
+
+html[data-theme="dark"] .markdown-body a {
+  color: #ff7a66;
+}
+
+html[data-theme="dark"] .markdown-body pre,
+html[data-theme="dark"] .markdown-body th {
+  border-color: rgba(255, 255, 255, 0.08);
+  background-color: #1c2029;
+}
+
+html[data-theme="dark"] .markdown-body th,
+html[data-theme="dark"] .markdown-body td {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+html[data-theme="dark"] .markdown-body blockquote {
+  color: #a7adbd;
+}
+
+html[data-theme="dark"] .markdown-body hr {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+html[data-theme="dark"] .markdown-editor-pane + .markdown-editor-pane {
+  border-left-color: rgba(255, 255, 255, 0.08);
+  background-color: #12151d;
+}
+
+html[data-theme="dark"] .markdown-editor-label {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  background-color: #1c2029;
+}
+
+html[data-theme="dark"] .editor-row.alt {
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+html[data-theme="dark"] .editor-row-ln {
+  border-right-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .preview-card-media,
+html[data-theme="dark"] .pdf-frame {
+  background-color: #1c2029;
+}
+
+html[data-theme="dark"] .preview-card-meta {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme="dark"] .preview-note {
+  color: #9aa1b2;
+}
+
+html[data-theme="dark"] .pdf-tile:hover {
+  background-color: rgba(251, 70, 43, 0.12);
+}
+
+@media (max-width: 680px) {
+  html[data-theme="dark"] .markdown-editor-pane + .markdown-editor-pane {
+    border-left: 0;
+    border-top-color: rgba(255, 255, 255, 0.08);
+  }
+
+  html[data-theme="dark"] .settings-pair .option-row + .option-row {
+    border-top-color: rgba(255, 255, 255, 0.08);
+    border-left: 0;
+  }
 }
 

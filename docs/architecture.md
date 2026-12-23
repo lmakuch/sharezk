@@ -63,10 +63,28 @@ ciphertext and metadata.
 
 ## Storage & rate limiting
 
-Storage lives in `src/lib/store.ts`: PostgreSQL when `DATABASE_URL` is set (table `pastes`,
-created on first use, expired rows pruned opportunistically) and an in-memory `Map` fallback
-for local development. The store only ever sees ciphertext.
+Storage lives in `src/lib/store.ts`: PostgreSQL when `DATABASE_URL` is set (tables `pastes`
+and `settings`, created on first use, expired rows pruned opportunistically) and an
+in-memory `Map` fallback for local development. The store only ever sees ciphertext.
+
+Upload size limits are admin-editable at runtime (stored in `settings`, defaults in
+`src/lib/limits.ts`, exposed via `/api/config`). The server derives its ciphertext budget
+from the configured total limit, so client validation, API validation and the deployment's
+body-size cap stay in sync.
 
 Per-IP fixed-window limits: create (10/min, env-tunable via `RATE_LIMIT_MAX` /
 `RATE_LIMIT_WINDOW_MS`), read (120/min), delete (30/min), admin login (10/min); HTTP 429
 with `Retry-After`.
+
+## Security headers
+
+`next.config.ts` sends a Content-Security-Policy (`'self'` by default; Google Identity and
+Dropbox endpoints for *Save to cloud*, `blob:` for previews, `'unsafe-eval'` + `ws:` in dev
+only), plus `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: no-referrer` and a restrictive `Permissions-Policy`.
+
+## Theme & sharing
+
+The UI supports light/dark mode (`src/lib/theme-mode.ts`, stored in `localStorage`, system
+preference as default, toggled via the button next to the GitHub link). On devices with the
+Web Share API the create result and viewer additionally offer a native *Share* button.

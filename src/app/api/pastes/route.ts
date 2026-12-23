@@ -6,10 +6,9 @@ import {
   getClientKey,
   rateLimitResponse,
 } from "@/lib/rate-limit";
-import { savePaste } from "@/lib/store";
+import { formatMegabytes, maxCiphertextLength } from "@/lib/limits";
+import { getLimits, savePaste } from "@/lib/store";
 
-/** Hard cap for the base64url encoded ciphertext (~48 MB of binary data). */
-const MAX_CIPHERTEXT_LENGTH = 64 * 1024 * 1024;
 const MIN_TTL_SECONDS = 60;
 const MAX_TTL_SECONDS = 30 * 24 * 60 * 60;
 
@@ -39,12 +38,18 @@ export async function POST(request: Request) {
     unknown
   >;
 
-  if (
-    typeof ciphertext !== "string" ||
-    ciphertext.length === 0 ||
-    ciphertext.length > MAX_CIPHERTEXT_LENGTH
-  ) {
+  if (typeof ciphertext !== "string" || ciphertext.length === 0) {
     return NextResponse.json({ error: "Invalid ciphertext." }, { status: 400 });
+  }
+
+  const limits = await getLimits();
+  if (ciphertext.length > maxCiphertextLength(limits)) {
+    return NextResponse.json(
+      {
+        error: `This secret is too large. The current limit is ${formatMegabytes(limits.maxTotalSizeBytes)} of content.`,
+      },
+      { status: 413 },
+    );
   }
 
   if (kind !== "paste" && kind !== "file") {
