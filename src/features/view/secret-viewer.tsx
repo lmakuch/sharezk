@@ -21,6 +21,7 @@ import {
   DownloadOutlined,
   DropboxOutlined,
   EyeOutlined,
+  FireOutlined,
   GoogleOutlined,
   LinkOutlined,
   LockOutlined,
@@ -30,7 +31,12 @@ import {
 } from "@ant-design/icons";
 import { FilePreviewCard, FilePreviewGrid } from "@/components/file-preview";
 import { MarkdownView } from "@/components/markdown-view";
-import { fetchSecret, type SecretResponse } from "@/lib/api";
+import {
+  fetchSecret,
+  peekSecret,
+  type SecretMetadata,
+  type SecretResponse,
+} from "@/lib/api";
 import { unpackFiles } from "@/lib/bundle";
 import {
   saveToDropbox,
@@ -61,7 +67,8 @@ type DecryptedContent = DecryptedPaste | DecryptedFiles;
 type ViewerState =
   | { status: "loading" }
   | { status: "error"; title: string; message: string; retryable: boolean }
-  | { status: "password"; secret: SecretResponse; salt: string }
+  | { status: "confirm"; metadata: SecretMetadata }
+  | { status: "password"; metadata: SecretMetadata; salt: string }
   | { status: "ready"; secret: SecretResponse; shareLink: string; content: DecryptedContent };
 
 /** Code-style paste view: sticky line numbers, zebra-striped rows. */
@@ -82,6 +89,12 @@ function PasteCodeView({ text }: { text: string }) {
     </div>
   );
 }
+
+/**
+ * Burn-after-read secrets the user already confirmed in this tab. A remount
+ * (back navigation, Strict Mode) must not ask again after the user committed.
+ */
+const openedBurnSecrets = new Set<string>();
 
 export function SecretViewer({ pasteId }: { pasteId: string }) {
   const { message } = App.useApp();
@@ -129,8 +142,71 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
     const load = async () => {
       const rawFragment = window.location.hash.slice(1);
       const fragment = new URLSearchParams(rawFragment);
-      const rawKey = fragment.get("k");
       const salt = fragment.get("s");
+      // Keys live bare in the fragment (#<base64url>); legacy #k=<key> links still open.
+      const rawKey = fragment.get("k") ?? (salt ? null : rawFragment || null);
+
+      let metadata: SecretMetadata | null;
+      try {
+        metadata = await peekSecret(pasteId);
+      } catch {
+        if (!cancelled) {
+          setState({
+            status: "error",
+            title: "Could not reach the server",
+            message: "The request failed. Check your connection and try again.",
+            retryable: true,
+          });
+        }
+        return;
+      }
+      if (cancelled) {
+        return;
+      }
+
+      if (!metadata) {
+        setState({
+          status: "error",
+          title: "Secret unavailable",
+          message: "This secret does not exist or has already been destroyed.",
+          retryable: false,
+        });
+        return;
+      }
+
+      // An incomplete link can never be decrypted — fail before the secret is burned.
+      if (metadata.passwordProtected) {
+        if (!salt) {
+          setState({
+            status: "error",
+            title: "Incomplete link",
+            message: "This link is missing its password salt. Make sure you copied the full link.",
+            retryable: false,
+          });
+          return;
+        }
+        // Nothing has been fetched yet: the consuming GET only happens when the
+        // password is submitted, so backing out at the password screen keeps
+        // burn-after-read secrets alive. That screen carries the one-time warning.
+        setState({ status: "password", metadata, salt });
+        return;
+      }
+
+      if (!rawKey) {
+        setState({
+          status: "error",
+          title: "Incomplete link",
+          message:
+            "This link is missing its decryption key. Make sure you copied the full link including the # part.",
+          retryable: false,
+        });
+        return;
+      }
+
+      if (metadata.destroyAfterRead && !openedBurnSecrets.has(pasteId)) {
+        setState({ status: "confirm", metadata });
+        return;
+      }
 
       let secret: SecretResponse | null;
       try {
@@ -160,38 +236,13 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
         return;
       }
 
-      if (secret.passwordProtected) {
-        if (!salt) {
-          setState({
-            status: "error",
-            title: "Incomplete link",
-            message: "This link is missing its password salt. Make sure you copied the full link.",
-            retryable: false,
-          });
-          return;
-        }
-        setState({ status: "password", secret, salt });
-        return;
-      }
-
-      if (!rawKey) {
-        setState({
-          status: "error",
-          title: "Incomplete link",
-          message:
-            "This link is missing its decryption key. Make sure you copied the full link including the # part.",
-          retryable: false,
-        });
-        return;
-      }
-
       try {
         const key = await importKey(rawKey);
         const plain = await decryptBytes(decodeBase64Url(secret.ciphertext), key);
         if (cancelled) {
           return;
         }
-        finalize(secret, plain, rawFragment);
+        finalize(secret, plain, rawKey);
       } catch {
         if (!cancelled) {
           setState({
@@ -220,14 +271,44 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
     }
     setUnlocking(true);
     try {
-      const key = await deriveKey(password, state.salt);
-      const plain = await decryptBytes(decodeBase64Url(state.secret.ciphertext), key);
-      finalize(state.secret, plain, `s=${state.salt}`);
-    } catch {
-      message.error("Wrong password. The secret could not be decrypted.");
+      let secret: SecretResponse | null;
+      try {
+        // Commit point: for burn-after-read secrets this GET destroys them. A
+        // wrong password stays retryable because `fetchSecret` caches the
+        // ciphertext for the rest of the page session.
+        secret = await fetchSecret(pasteId);
+      } catch {
+        message.error("Could not reach the server. Check your connection and try again.");
+        return;
+      }
+      if (!secret) {
+        setState({
+          status: "error",
+          title: "Secret unavailable",
+          message: "This secret does not exist or has already been destroyed.",
+          retryable: false,
+        });
+        return;
+      }
+      try {
+        const key = await deriveKey(password, state.salt);
+        const plain = await decryptBytes(decodeBase64Url(secret.ciphertext), key);
+        finalize(secret, plain, `s=${state.salt}`);
+      } catch {
+        message.error("Wrong password. The secret could not be decrypted.");
+      }
     } finally {
       setUnlocking(false);
     }
+  };
+
+  const handleConfirmRead = () => {
+    if (state.status !== "confirm") {
+      return;
+    }
+    openedBurnSecrets.add(pasteId);
+    setState({ status: "loading" });
+    setAttempt((value) => value + 1);
   };
 
   const handleCopy = async (value: string) => {
@@ -244,6 +325,19 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = file.name;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadText = () => {
+    if (state.status !== "ready" || state.content.kind !== "paste") {
+      return;
+    }
+    const blob = new Blob([state.content.text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `sharezk-${pasteId}.txt`;
     anchor.click();
     URL.revokeObjectURL(url);
   };
@@ -360,17 +454,64 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
     );
   }
 
-  if (state.status === "password") {
+  if (state.status === "confirm") {
     return shell(
       <Card>
         <Flex vertical gap={16}>
           <Flex vertical align="center" gap={4}>
-            <LockOutlined style={{ fontSize: 28 }} />
+            <FireOutlined style={{ fontSize: 28 }} />
+            <Title level={4} style={{ margin: "8px 0 0" }}>
+              This secret can only be opened once
+            </Title>
+            <Text type="secondary" style={{ textAlign: "center" }}>
+              {state.metadata.kind === "file" ? "This secret contains files. " : ""}
+              It is destroyed the first time it is opened and cannot be read afterwards. Do you
+              really want to open it now?
+            </Text>
+          </Flex>
+          <Button
+            type="primary"
+            size="large"
+            block
+            icon={<EyeOutlined />}
+            onClick={handleConfirmRead}
+          >
+            Yes, open it
+          </Button>
+          <Link href="/">
+            <Button size="large" block>
+              Cancel
+            </Button>
+          </Link>
+        </Flex>
+      </Card>,
+    );
+  }
+
+  if (state.status === "password") {
+    const oneTime = state.metadata.destroyAfterRead;
+    return shell(
+      <Card>
+        <Flex vertical gap={16}>
+          <Flex vertical align="center" gap={4}>
+            {oneTime ? (
+              <FireOutlined style={{ fontSize: 28 }} />
+            ) : (
+              <LockOutlined style={{ fontSize: 28 }} />
+            )}
             <Title level={4} style={{ margin: "8px 0 0" }}>
               This secret is password protected
             </Title>
             <Text type="secondary">Enter the password you received from the sender.</Text>
           </Flex>
+          {oneTime ? (
+            <Alert
+              type="warning"
+              showIcon
+              title="This secret can only be opened once"
+              description="Unlocking destroys it on the server and it cannot be read afterwards. If you are not ready to read it now, just leave this page — until you unlock it, the secret stays intact."
+            />
+          ) : null}
           <Input.Password
             size="large"
             placeholder="Password"
@@ -390,7 +531,7 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
               void handleUnlock();
             }}
           >
-            Unlock secret
+            {oneTime ? "Unlock and open once" : "Unlock secret"}
           </Button>
         </Flex>
       </Card>,
@@ -420,6 +561,9 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
                   }}
                 >
                   Copy
+                </Button>
+                <Button icon={<DownloadOutlined />} onClick={handleDownloadText}>
+                  Download .txt
                 </Button>
                 {content.markdown ? (
                   <Button

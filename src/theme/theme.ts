@@ -2,8 +2,8 @@ import type { ThemeConfig } from "antd";
 
 export const themeConfig: ThemeConfig = {
   token: {
-    colorPrimary: "#6366f1",
-    colorInfo: "#6366f1",
+    colorPrimary: "#fb462b",
+    colorInfo: "#fb462b",
     borderRadius: 8,
     fontFamily:
       "var(--font-geist-sans), -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",

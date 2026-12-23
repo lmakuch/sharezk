@@ -22,7 +22,14 @@ export interface SecretResponse {
   destroyedAfterRead: boolean;
 }
 
-async function readErrorDetail(response: Response): Promise<string | null> {
+/** Non-destructive metadata returned by the peek lookup. */
+export interface SecretMetadata {
+  kind: SecretKind;
+  passwordProtected: boolean;
+  destroyAfterRead: boolean;
+}
+
+export async function readErrorDetail(response: Response): Promise<string | null> {
   try {
     const body = (await response.json()) as { error?: unknown };
     return typeof body.error === "string" ? body.error : null;
@@ -99,5 +106,43 @@ export function fetchSecret(id: string): Promise<SecretResponse | null> {
     throw error;
   });
   secretCache.set(id, request);
+  return request;
+}
+
+async function requestSecretMetadata(id: string): Promise<SecretMetadata | null> {
+  const response = await fetch(`/api/pastes/${encodeURIComponent(id)}?peek=1`, {
+    cache: "no-store",
+  });
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new Error(
+      (await readErrorDetail(response)) ??
+        `Loading the secret failed with status ${response.status}.`,
+    );
+  }
+  return (await response.json()) as SecretMetadata;
+}
+
+/** Per page session cache, keyed by secret id (in-flight or resolved promise). */
+const metadataCache = new Map<string, Promise<SecretMetadata | null>>();
+
+/**
+ * Non-destructive lookup: whether the secret exists and is burn-after-read,
+ * without consuming it. The viewer asks for confirmation before the consuming
+ * GET, so a misclick cannot destroy a secret nobody has read yet. Requests are
+ * deduplicated per page session like `fetchSecret`.
+ */
+export function peekSecret(id: string): Promise<SecretMetadata | null> {
+  const cached = metadataCache.get(id);
+  if (cached) {
+    return cached;
+  }
+  const request = requestSecretMetadata(id).catch((error: unknown) => {
+    metadataCache.delete(id);
+    throw error;
+  });
+  metadataCache.set(id, request);
   return request;
 }

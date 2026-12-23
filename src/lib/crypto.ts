@@ -3,7 +3,7 @@
  *
  * - Content is encrypted with AES-GCM-256 in the browser.
  * - Without a password: a random key is generated, exported into the URL
- *   fragment (`#k=<base64url>`) and never sent to the server.
+ *   fragment (`#<base64url>`) and never sent to the server.
  * - With a password: the key is derived from the password and a random salt
  *   via PBKDF2; only the salt lives in the URL fragment (`#s=<base64url>`).
  *

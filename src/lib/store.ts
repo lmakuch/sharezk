@@ -34,6 +34,9 @@ export interface StoredPaste {
   destroyAfterRead: boolean;
 }
 
+/** Metadata of a stored paste, without the ciphertext. */
+export type PasteMetadata = Omit<StoredPaste, "ciphertext">;
+
 function generateId(): string {
   // 9 random bytes -> 12 base64url characters (~72 bits of entropy).
   return randomBytes(9).toString("base64url");
@@ -112,6 +115,7 @@ function rowToPaste(row: PasteRow): StoredPaste {
 interface MemoryRow extends StoredPaste {
   deleteTokenHash: string;
   expiresAt: number;
+  createdAt: number;
 }
 
 function getMemoryStore(): Map<string, MemoryRow> {
@@ -121,12 +125,15 @@ function getMemoryStore(): Map<string, MemoryRow> {
   return globalForStore.__sharezkMemory;
 }
 
-function pruneMemory(store: Map<string, MemoryRow>, now: number): void {
+function pruneMemory(store: Map<string, MemoryRow>, now: number): number {
+  let removed = 0;
   for (const [id, row] of store) {
     if (row.expiresAt <= now) {
       store.delete(id);
+      removed += 1;
     }
   }
+  return removed;
 }
 
 // --- Public API -------------------------------------------------------------
@@ -171,6 +178,7 @@ export async function savePaste(input: CreatePasteInput): Promise<CreatedPaste> 
     destroyAfterRead: input.destroyAfterRead,
     deleteTokenHash,
     expiresAt,
+    createdAt: now,
   });
   return { id, deleteToken };
 }
@@ -233,6 +241,54 @@ export async function consumePaste(id: string): Promise<StoredPaste | null> {
   };
 }
 
+/**
+ * Returns paste metadata without consuming the paste — the viewer uses it to
+ * ask for confirmation before a burn-after-read secret is destroyed on read.
+ */
+export async function peekPaste(id: string): Promise<PasteMetadata | null> {
+  const now = Date.now();
+
+  const pg = getPg();
+  if (pg) {
+    await pg.schema;
+    const result = await pg.pool.query(
+      `SELECT id, kind, password_protected, destroy_after_read, expires_at
+       FROM pastes WHERE id = $1`,
+      [id],
+    );
+    const row = result.rows[0] as PasteRow | undefined;
+    if (!row) {
+      return null;
+    }
+    if (Number(row.expires_at) <= now) {
+      await pg.pool.query("DELETE FROM pastes WHERE id = $1", [id]).catch(() => {});
+      return null;
+    }
+    return {
+      id: row.id,
+      kind: row.kind === "file" ? "file" : "paste",
+      passwordProtected: row.password_protected,
+      destroyAfterRead: row.destroy_after_read,
+    };
+  }
+
+  const store = getMemoryStore();
+  const row = store.get(id);
+  if (!row) {
+    return null;
+  }
+  if (row.expiresAt <= now) {
+    store.delete(id);
+    return null;
+  }
+  return {
+    id: row.id,
+    kind: row.kind,
+    passwordProtected: row.passwordProtected,
+    destroyAfterRead: row.destroyAfterRead,
+  };
+}
+
 /** Deletes a paste when the delete token matches. Returns `true` when removed. */
 export async function deletePaste(id: string, deleteToken: string): Promise<boolean> {
   const deleteTokenHash = hashDeleteToken(deleteToken);
@@ -254,4 +310,81 @@ export async function deletePaste(id: string, deleteToken: string): Promise<bool
   }
   store.delete(id);
   return true;
+}
+
+// --- Admin ------------------------------------------------------------------
+
+export interface AdminPaste {
+  id: string;
+  kind: "paste" | "file";
+  passwordProtected: boolean;
+  destroyAfterRead: boolean;
+  createdAt: number;
+  expiresAt: number;
+  /** Ciphertext size in bytes — approximates the content size (plus ~28 B IV/GCM tag). */
+  size: number;
+}
+
+/** Lists metadata of all stored secrets (including expired rows), newest first. */
+export async function listPastes(): Promise<AdminPaste[]> {
+  const pg = getPg();
+  if (pg) {
+    await pg.schema;
+    const result = await pg.pool.query(
+      `SELECT id, kind, password_protected, destroy_after_read, created_at, expires_at,
+              LENGTH(ciphertext) AS ciphertext_length
+       FROM pastes ORDER BY created_at DESC`,
+    );
+    return result.rows.map((row) => ({
+      id: row.id as string,
+      kind: row.kind === "file" ? ("file" as const) : ("paste" as const),
+      passwordProtected: row.password_protected as boolean,
+      destroyAfterRead: row.destroy_after_read as boolean,
+      createdAt: Number(row.created_at),
+      expiresAt: Number(row.expires_at),
+      size: Math.floor((Number(row.ciphertext_length) * 3) / 4),
+    }));
+  }
+
+  return Array.from(getMemoryStore().values())
+    .map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      passwordProtected: row.passwordProtected,
+      destroyAfterRead: row.destroyAfterRead,
+      createdAt: row.createdAt ?? row.expiresAt,
+      expiresAt: row.expiresAt,
+      size: Math.floor((row.ciphertext.length * 3) / 4),
+    }))
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** Deletes a paste by id without a delete token (admin action). */
+export async function deletePasteById(id: string): Promise<boolean> {
+  const pg = getPg();
+  if (pg) {
+    await pg.schema;
+    const result = await pg.pool.query("DELETE FROM pastes WHERE id = $1", [id]);
+    return (result.rowCount ?? 0) > 0;
+  }
+  return getMemoryStore().delete(id);
+}
+
+/** Removes all expired rows and returns how many were deleted. */
+export async function pruneExpiredPastes(): Promise<number> {
+  const now = Date.now();
+
+  const pg = getPg();
+  if (pg) {
+    await pg.schema;
+    const result = await pg.pool.query("DELETE FROM pastes WHERE expires_at <= $1", [now]);
+    return result.rowCount ?? 0;
+  }
+
+  return pruneMemory(getMemoryStore(), now);
+}
+
+/** Which backend the store currently uses (shown in the admin panel). */
+export function getStorageKind(): "postgres" | "memory" {
+  return process.env.DATABASE_URL ? "postgres" : "memory";
 }

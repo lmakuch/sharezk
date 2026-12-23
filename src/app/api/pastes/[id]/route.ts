@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkRateLimit, getClientKey, rateLimitResponse } from "@/lib/rate-limit";
-import { consumePaste, deletePaste } from "@/lib/store";
+import { consumePaste, deletePaste, peekPaste } from "@/lib/store";
 
 const READ_LIMIT_MAX = 120;
 const READ_LIMIT_WINDOW_MS = 60_000;
@@ -18,6 +18,21 @@ export async function GET(request: Request, context: RouteContext<"/api/pastes/[
   }
 
   const { id } = await context.params;
+  if (new URL(request.url).searchParams.get("peek") === "1") {
+    const metadata = await peekPaste(id);
+    if (!metadata) {
+      return NextResponse.json(
+        { error: "This secret does not exist or has already been destroyed." },
+        { status: 404 },
+      );
+    }
+    return NextResponse.json({
+      kind: metadata.kind,
+      passwordProtected: metadata.passwordProtected,
+      destroyAfterRead: metadata.destroyAfterRead,
+    });
+  }
+
   const paste = await consumePaste(id);
 
   if (!paste) {

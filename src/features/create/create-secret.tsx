@@ -56,7 +56,7 @@ import { packPaste } from "@/lib/paste-payload";
 import { clearRepostDraft, peekRepostDraft } from "@/lib/repost";
 import type { RcFile } from "antd/es/upload/interface";
 
-const { Paragraph, Text, Title } = Typography;
+const { Text } = Typography;
 
 type UploadMode = "paste" | "file";
 
@@ -287,7 +287,7 @@ export function CreateSecret() {
         fragment = `s=${salt}`;
       } else {
         key = await generateKey();
-        fragment = `k=${await exportKey(key)}`;
+        fragment = await exportKey(key);
       }
 
       const ciphertext = encodeBase64Url(await encryptBytes(plain, key));
@@ -381,31 +381,6 @@ export function CreateSecret() {
   return (
     <main className="page">
       <div className="page-content">
-        <Flex align="center" gap={10} style={{ marginBottom: 8 }}>
-          <span
-            aria-hidden
-            style={{
-              display: "grid",
-              placeItems: "center",
-              width: 32,
-              height: 32,
-              borderRadius: 8,
-              background: "linear-gradient(135deg, #6366f1, #4f46e5)",
-              color: "#fff",
-              fontSize: 16,
-            }}
-          >
-            <LockOutlined />
-          </span>
-          <Title level={3} style={{ margin: 0 }}>
-            sharezk
-          </Title>
-        </Flex>
-        <Paragraph type="secondary" style={{ marginBottom: 24 }}>
-          Zero-knowledge pastebin. Content is encrypted in your browser — the decryption key
-          lives in the URL fragment and never reaches the server.
-        </Paragraph>
-
         {created && deleted ? (
           <Card>
             <Flex vertical gap={16}>
@@ -638,18 +613,50 @@ export function CreateSecret() {
                     </Form.Item>
                   }
                 />
-                <OptionRow
-                  icon={<FireOutlined />}
-                  title="Destroy after read"
-                  description="Delete the secret the first time it is opened."
-                  active={destroyAfterRead}
-                  onToggle={() => form.setFieldValue("destroyAfterRead", !destroyAfterRead)}
-                  control={
-                    <Form.Item name="destroyAfterRead" valuePropName="checked" noStyle>
-                      <Switch />
-                    </Form.Item>
-                  }
-                />
+                <div className="settings-pair">
+                  <OptionRow
+                    icon={<FireOutlined />}
+                    title="Destroy after read"
+                    description="Delete the secret the first time it is opened."
+                    active={destroyAfterRead}
+                    onToggle={() => form.setFieldValue("destroyAfterRead", !destroyAfterRead)}
+                    control={
+                      <Form.Item name="destroyAfterRead" valuePropName="checked" noStyle>
+                        <Switch />
+                      </Form.Item>
+                    }
+                  />
+                  <OptionRow
+                    icon={<LockOutlined />}
+                    title="Password protection"
+                    description="Require a password to open the secret."
+                    active={passwordEnabled}
+                    onToggle={() => form.setFieldValue("passwordEnabled", !passwordEnabled)}
+                    control={
+                      <Form.Item name="passwordEnabled" valuePropName="checked" noStyle>
+                        <Switch />
+                      </Form.Item>
+                    }
+                  >
+                    {passwordEnabled ? (
+                      <Form.Item
+                        name="password"
+                        style={{ marginBottom: 0 }}
+                        rules={[
+                          { required: true, message: "Please enter a password" },
+                          { min: 8, message: "Use at least 8 characters" },
+                        ]}
+                      >
+                        <Input.Password
+                          autoFocus
+                          prefix={<LockOutlined />}
+                          placeholder="At least 8 characters"
+                          autoComplete="new-password"
+                        />
+                      </Form.Item>
+                    ) : null}
+                  </OptionRow>
+                </div>
                 {mode === "paste" ? (
                   <OptionRow
                     icon={<FileMarkdownOutlined />}
@@ -678,36 +685,6 @@ export function CreateSecret() {
                     }
                   />
                 ) : null}
-                <OptionRow
-                  icon={<LockOutlined />}
-                  title="Password protection"
-                  description="Require a password to open the secret."
-                  active={passwordEnabled}
-                  onToggle={() => form.setFieldValue("passwordEnabled", !passwordEnabled)}
-                  control={
-                    <Form.Item name="passwordEnabled" valuePropName="checked" noStyle>
-                      <Switch />
-                    </Form.Item>
-                  }
-                >
-                  {passwordEnabled ? (
-                    <Form.Item
-                      name="password"
-                      style={{ marginBottom: 0, maxWidth: 340 }}
-                      rules={[
-                        { required: true, message: "Please enter a password" },
-                        { min: 8, message: "Use at least 8 characters" },
-                      ]}
-                    >
-                      <Input.Password
-                        autoFocus
-                        prefix={<LockOutlined />}
-                        placeholder="At least 8 characters"
-                        autoComplete="new-password"
-                      />
-                    </Form.Item>
-                  ) : null}
-                </OptionRow>
                 <OptionRow
                   icon={<MailOutlined />}
                   title="Send email notification"

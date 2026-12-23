@@ -26,6 +26,8 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://sharezk:sharezk@db:5432/sharezk
+      # Admin panel token (unset/empty keeps /admin disabled):
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       # Optional rate limit overrides for creating secrets (per IP):
       # RATE_LIMIT_MAX: "10"
       # RATE_LIMIT_WINDOW_MS: "60000"

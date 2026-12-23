@@ -26,7 +26,7 @@ docker compose up --build
   with a named volume (`sharezk-db`); the app waits for the DB healthcheck and creates the
   `pastes` table on first use
 - `DATABASE_URL` is wired via compose; tune create rate limits with `RATE_LIMIT_MAX` /
-  `RATE_LIMIT_WINDOW_MS` (see `.env.example`)
+  `RATE_LIMIT_WINDOW_MS` and set `ADMIN_TOKEN` to enable `/admin` (see `.env.example`)
 
 ## Features
 
@@ -68,18 +68,25 @@ docker compose up --build
 - **Viewer error UX** — failures are classified (expired/404, incomplete link, network with
   *Try again*, wrong key) instead of one generic error
 - **Delete after** — time-to-live selector, default **1 day** (1 hour … 30 days)
-- **Destroy after read** — the secret is removed on the first retrieval
+- **Destroy after read** — the secret is removed on the first retrieval; the viewer
+  asks for confirmation before it is opened for the first time
 - **Password protection** — key derived from a password via PBKDF2-SHA-256
   (600k iterations); the link only carries the salt
 - **Email notification** — hands the full link to your local mail client
   (`mailto:`), so neither the recipient nor the key ever reaches the server
+- **Admin panel** — `/admin` is gated by `ADMIN_TOKEN` (unset disables the panel;
+  sign-in is rate limited, sessions live in an HttpOnly cookie): aggregate stats
+  (active/expired, pastes/files, password, one-time), a metadata table of stored secrets
+  (ID, kind, payload size, flags, relative created/expires with exact date on hover) plus
+  revoke and prune-expired actions. The admin never sees secret content — only ciphertext
+  and metadata
 
 ## How the zero-knowledge flow works
 
 1. The payload (UTF-8 text or file bytes) is encrypted with AES-GCM-256 using WebCrypto
    (`src/lib/crypto.ts`).
 2. Without password: a random key is generated and exported into the URL fragment
-   (`/p/<id>#k=<base64url>`). The server only receives `{ ciphertext, metadata }`.
+   (`/p/<id>#<base64url>`). The server only receives `{ ciphertext, metadata }`.
 3. With password: the key is derived from `PBKDF2(password, salt)`; the fragment
    carries only the salt (`/p/<id>#s=<base64url>`). The password never leaves the browser.
 4. Ciphertext format: 12-byte random IV + ciphertext, base64url encoded.
@@ -87,10 +94,13 @@ docker compose up --build
    `SZK1` magic + JSON manifest (name, type, size, offset per file) + concatenated file
    bytes (`src/lib/bundle.ts`). The viewer unpacks the bundle after decryption.
 
-The viewer page `/p/<id>` fetches the ciphertext, decrypts locally and removes the
-fragment from the address bar afterwards. Fetches are deduplicated per page session
-(`src/lib/api.ts`), so React Strict Mode's double-invoked effects in dev cannot
-consume a burn-after-read secret twice.
+The viewer page `/p/<id>` first peeks the secret's metadata (`?peek=1`, non-consuming),
+asks for confirmation when it is burn-after-read, then fetches the ciphertext, decrypts
+locally and removes the fragment from the address bar afterwards. Password-protected
+secrets are only fetched once the password is submitted — the password screen carries the
+burn-after-read warning, so backing out never destroys an unread secret. Fetches are
+deduplicated per page session (`src/lib/api.ts`), so React Strict Mode's double-invoked
+effects in dev cannot consume a burn-after-read secret twice.
 
 ## API
 
@@ -99,8 +109,16 @@ consume a burn-after-read secret twice.
   → `{ id, deleteToken }` (`deleteToken` is returned once; the server stores only its SHA-256)
 - `GET /api/pastes/:id` — returns the secret once (atomically deletes it when
   `destroyAfterRead` is set); `404` when expired or unknown
+- `GET /api/pastes/:id?peek=1` — metadata-only lookup (`kind`, `passwordProtected`,
+  `destroyAfterRead`) that does not consume the secret; used by the viewer to ask for
+  confirmation before a burn-after-read secret is opened
 - `DELETE /api/pastes/:id` — revokes the secret early; requires the `x-delete-token` header
   → `204` on success, `404` when unknown or token mismatches
+- Admin endpoints (`404` while `ADMIN_TOKEN` is unset, `401` without a valid session):
+  `POST /api/admin/login` (`{ token }` → HttpOnly session cookie; `429` when rate limited),
+  `POST /api/admin/logout`, `GET /api/admin/secrets` (`{ storage, items }`),
+  `DELETE /api/admin/secrets/:id` (revoke without a delete token), `POST /api/admin/prune`
+  (delete expired rows → `{ removed }`)
 - All endpoints are rate limited per IP (`429` + `Retry-After`)
 
 Storage lives in `src/lib/store.ts`: PostgreSQL when `DATABASE_URL` is set (table `pastes`,
@@ -115,15 +133,18 @@ src/
 │   ├── layout.tsx              # Root layout: AntdRegistry + Providers
 │   ├── page.tsx                # "/" create page
 │   ├── p/[id]/page.tsx         # "/p/<id>" viewer page
+│   ├── admin/page.tsx          # "/admin" admin panel
 │   ├── api/pastes/route.ts     # POST: store a secret
 │   ├── api/pastes/[id]/route.ts# GET: consume a secret
+│   ├── api/admin/              # login/logout, list/delete secrets, prune
 │   └── not-found.tsx
 ├── components/
 │   ├── providers.tsx           # ConfigProvider (theme + locale) + antd App
 │   └── file-preview.tsx        # Preview cards: image / video / audio / ZIP / text
 ├── features/
 │   ├── create/create-secret.tsx # Create form: mode toggle, input, settings
-│   └── view/secret-viewer.tsx   # Viewer: fetch, decrypt, password prompt
+│   ├── view/secret-viewer.tsx   # Viewer: fetch, decrypt, password prompt
+│   └── admin/admin-panel.tsx    # Admin dashboard (stats, secret list, actions)
 ├── lib/
 │   ├── bundle.ts               # Multi-file bundle pack/unpack (SZK1)
 │   ├── cloud-save.ts           # Save-to-cloud: Google Drive + Dropbox (client-side OAuth)
@@ -133,6 +154,8 @@ src/
 │   ├── repost.ts               # In-memory repost handoff (viewer → create form)
 │   ├── zip.ts                  # Minimal ZIP reader + writer (index, create)
 │   ├── api.ts                  # Typed fetch client
+│   ├── admin-api.ts            # Admin fetch client
+│   ├── admin-auth.ts           # Admin token/session helpers (server only)
 │   ├── rate-limit.ts           # In-memory fixed-window rate limiter
 │   └── store.ts                # Server-side store (PostgreSQL, in-memory fallback)
 └── theme/theme.ts              # antd design tokens
@@ -147,3 +170,9 @@ src/
 | `npm run start`     | Serve the production build          |
 | `npm run lint`      | Run ESLint (flat config, ESLint 10) |
 | `npm run typecheck` | Run `tsc --noEmit`                  |
+
+
+# Screenshots
+![Paste images](image.png)
+![Share files](image-1.png)
+![Preview files](image-2.png)
