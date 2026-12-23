@@ -12,6 +12,12 @@ import { Pool } from "pg";
  * enforced on every read.
  */
 
+if (process.env.VERCEL && !process.env.DATABASE_URL) {
+  console.warn(
+    "[sharezk] DATABASE_URL is not set: falling back to the in-memory store. On Vercel this breaks secrets across instances — configure PostgreSQL.",
+  );
+}
+
 export interface CreatePasteInput {
   ciphertext: string;
   kind: "paste" | "file";

@@ -1,0 +1,85 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import {
+  consumePaste,
+  deletePaste,
+  deletePasteById,
+  getStorageKind,
+  listPastes,
+  peekPaste,
+  pruneExpiredPastes,
+  savePaste,
+} from "@/lib/store";
+
+const base = {
+  ciphertext: "QUJD",
+  kind: "paste" as const,
+  ttlSeconds: 3600,
+  destroyAfterRead: false,
+  passwordProtected: false,
+};
+
+beforeAll(() => {
+  delete process.env.DATABASE_URL;
+});
+
+describe("memory store", () => {
+  it("falls back to the in-memory store without DATABASE_URL", () => {
+    expect(getStorageKind()).toBe("memory");
+  });
+
+  it("saves, peeks and consumes a secret", async () => {
+    const { id, deleteToken } = await savePaste({ ...base, passwordProtected: true });
+    expect(id).toMatch(/^[A-Za-z0-9_-]{12}$/);
+    expect(deleteToken).toMatch(/^[A-Za-z0-9_-]{24}$/);
+
+    expect(await peekPaste(id)).toMatchObject({
+      id,
+      kind: "paste",
+      passwordProtected: true,
+      destroyAfterRead: false,
+    });
+
+    const consumed = await consumePaste(id);
+    expect(consumed?.ciphertext).toBe("QUJD");
+    expect(await consumePaste(id)).not.toBeNull();
+  });
+
+  it("burn-after-read secrets survive peek and vanish after the first consume", async () => {
+    const { id } = await savePaste({ ...base, destroyAfterRead: true });
+    expect(await peekPaste(id)).not.toBeNull();
+    expect(await peekPaste(id)).not.toBeNull();
+    expect(await consumePaste(id)).not.toBeNull();
+    expect(await consumePaste(id)).toBeNull();
+    expect(await peekPaste(id)).toBeNull();
+  });
+
+  it("revokes a secret only with the matching delete token", async () => {
+    const { id, deleteToken } = await savePaste(base);
+    expect(await deletePaste(id, "wrong-token")).toBe(false);
+    expect(await consumePaste(id)).not.toBeNull();
+    expect(await deletePaste(id, deleteToken)).toBe(true);
+    expect(await consumePaste(id)).toBeNull();
+  });
+
+  it("admin helpers list entries with ciphertext size and delete by id", async () => {
+    const { id } = await savePaste({ ...base, ciphertext: "A".repeat(40) });
+    const entry = (await listPastes()).find((item) => item.id === id);
+    expect(entry).toMatchObject({ id, kind: "paste", destroyAfterRead: false, size: 30 });
+    expect(entry?.createdAt).toBeGreaterThan(0);
+    expect(entry?.expiresAt).toBeGreaterThan(entry?.createdAt ?? 0);
+
+    expect(await deletePasteById(id)).toBe(true);
+    expect(await deletePasteById(id)).toBe(false);
+  });
+
+  it("expires and prunes secrets past their TTL", async () => {
+    const { id } = await savePaste({ ...base, ttlSeconds: 0.01 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(await consumePaste(id)).toBeNull();
+
+    const { id: another } = await savePaste({ ...base, ttlSeconds: 0.01 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(await pruneExpiredPastes()).toBeGreaterThanOrEqual(1);
+    expect(await peekPaste(another)).toBeNull();
+  });
+});

@@ -47,6 +47,7 @@ src/
 | `npm run start`     | Serve the production build          |
 | `npm run lint`      | Run ESLint (flat config, ESLint 10) |
 | `npm run typecheck` | Run `tsc --noEmit`                  |
+| `npm test`          | Run the unit tests (Vitest)         |
 
 ## Configuration
 

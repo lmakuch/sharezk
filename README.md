@@ -7,6 +7,8 @@ Share a snippet or a set of files through one link: everything is encrypted in t
 before it leaves the device, and the decryption key only ever lives in the URL fragment
 (`#…`), which browsers never send to the server.
 
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Flmakuch%2Fsharezk&env=DATABASE_URL&envDescription=PostgreSQL%20connection%20string%20(e.g.%20Neon%20pooled%20URL)&envLink=https%3A%2F%2Fvercel.com%2Fmarketplace%2Fstorage)
+
 ## Screenshots
 
 | Create paste | Upload files |
@@ -74,4 +76,9 @@ See [`.env.example`](.env.example) for details.
   admin panel, storage
 - [API](docs/api.md) — endpoints and payloads
 - [Docker](docs/docker.md) — compose setup, images, Docker Hub publishing
+- [Vercel](docs/vercel.md) — serverless deployment (Neon PostgreSQL, limits)
 - [Development](docs/development.md) — project structure, scripts
+
+## License
+
+[MIT](LICENSE) © Luca Makuch

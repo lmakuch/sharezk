@@ -28,7 +28,8 @@ ENV HOSTNAME=0.0.0.0
 LABEL org.opencontainers.image.title="sharezk" \
       org.opencontainers.image.description="Zero-knowledge pastebin for text and files" \
       org.opencontainers.image.source="https://github.com/lmakuch/sharezk" \
-      org.opencontainers.image.url="https://github.com/lmakuch/sharezk"
+      org.opencontainers.image.url="https://github.com/lmakuch/sharezk" \
+      org.opencontainers.image.licenses="MIT"
 
 RUN addgroup -S nodejs -g 1001 && adduser -S nextjs -u 1001
 
