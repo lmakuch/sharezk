@@ -15,6 +15,7 @@ services:
       retries: 12
 
   app:
+    image: ${SHAREZK_IMAGE:-lmakuch/sharezk}:${SHAREZK_TAG:-latest}
     build:
       context: .
       args:

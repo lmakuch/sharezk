@@ -39,6 +39,8 @@ import {
 } from "@/lib/api";
 import { unpackFiles } from "@/lib/bundle";
 import {
+  isDropboxConfigured,
+  isGoogleDriveConfigured,
   saveToDropbox,
   saveToGoogleDrive,
   type CloudProvider,
@@ -49,6 +51,11 @@ import { setRepostDraft } from "@/lib/repost";
 import { createZip } from "@/lib/zip";
 
 const { Text, Title } = Typography;
+
+// Build-time configuration (`NEXT_PUBLIC_*` is inlined by Next.js).
+const GOOGLE_DRIVE_ENABLED = isGoogleDriveConfigured();
+const DROPBOX_ENABLED = isDropboxConfigured();
+const CLOUD_SAVE_ENABLED = GOOGLE_DRIVE_ENABLED || DROPBOX_ENABLED;
 
 interface DecryptedPaste {
   kind: "paste";
@@ -632,38 +639,44 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
                 />
               ))}
             </FilePreviewGrid>
-            <Flex vertical gap={6}>
-              <Flex gap={8} wrap align="center">
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  Save to:
+            {CLOUD_SAVE_ENABLED ? (
+              <Flex vertical gap={6}>
+                <Flex gap={8} wrap align="center">
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    Save to:
+                  </Text>
+                  {GOOGLE_DRIVE_ENABLED ? (
+                    <Button
+                      size="small"
+                      icon={<GoogleOutlined />}
+                      loading={cloudSave === "google-drive"}
+                      disabled={cloudSave !== null && cloudSave !== "google-drive"}
+                      onClick={() => {
+                        void handleCloudSave("google-drive");
+                      }}
+                    >
+                      Google Drive
+                    </Button>
+                  ) : null}
+                  {DROPBOX_ENABLED ? (
+                    <Button
+                      size="small"
+                      icon={<DropboxOutlined />}
+                      loading={cloudSave === "dropbox"}
+                      disabled={cloudSave !== null && cloudSave !== "dropbox"}
+                      onClick={() => {
+                        void handleCloudSave("dropbox");
+                      }}
+                    >
+                      Dropbox
+                    </Button>
+                  ) : null}
+                </Flex>
+                <Text type="secondary" style={{ fontSize: 11 }}>
+                  Uploads the decrypted files to your own cloud account.
                 </Text>
-                <Button
-                  size="small"
-                  icon={<GoogleOutlined />}
-                  loading={cloudSave === "google-drive"}
-                  disabled={cloudSave !== null && cloudSave !== "google-drive"}
-                  onClick={() => {
-                    void handleCloudSave("google-drive");
-                  }}
-                >
-                  Google Drive
-                </Button>
-                <Button
-                  size="small"
-                  icon={<DropboxOutlined />}
-                  loading={cloudSave === "dropbox"}
-                  disabled={cloudSave !== null && cloudSave !== "dropbox"}
-                  onClick={() => {
-                    void handleCloudSave("dropbox");
-                  }}
-                >
-                  Dropbox
-                </Button>
               </Flex>
-              <Text type="secondary" style={{ fontSize: 11 }}>
-                Uploads the decrypted files to your own cloud account.
-              </Text>
-            </Flex>
+            ) : null}
           </Flex>
         )}
       </Card>

@@ -49,8 +49,8 @@ The file view offers *Google Drive* and *Dropbox* buttons that upload the decryp
 straight from the browser into the user's own account. Fully client-side OAuth: Google
 Identity Services token model (`drive.file` scope, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`) and
 Dropbox OAuth 2.0 PKCE in a popup (`NEXT_PUBLIC_DROPBOX_APP_KEY`, redirect URI
-`<origin>/dropbox-callback`). Buttons show a clear message when the deployment has no
-client configured.
+`<origin>/dropbox-callback`). Providers without a configured client are hidden; when
+neither is configured, the whole *Save to* section is omitted.
 
 ## Admin panel
 

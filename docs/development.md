@@ -12,9 +12,11 @@ src/
 │   ├── api/pastes/route.ts     # POST: store a secret
 │   ├── api/pastes/[id]/route.ts# GET / peek / delete a secret
 │   ├── api/admin/              # login/logout, list/delete secrets, prune
+│   ├── api/health/route.ts     # GET: container health probe
 │   └── not-found.tsx
 ├── components/
 │   ├── providers.tsx           # ConfigProvider (theme + locale) + antd App
+│   ├── github-link.tsx         # Fixed GitHub icon linking to the repo
 │   └── file-preview.tsx        # Preview cards: image / video / audio / ZIP / text
 ├── features/
 │   ├── create/create-secret.tsx # Create form: mode toggle, input, settings
@@ -54,6 +56,5 @@ Copy `.env.example` to `.env.local` and adjust — see the table in the
 ## Docker
 
 `docker compose up --build` starts the app on port 3000 and `postgres:17-alpine` with a
-named volume (`sharezk-db`). The app waits for the DB healthcheck and creates the `pastes`
-table on first use. `DATABASE_URL` is wired via compose; `ADMIN_TOKEN`, `RATE_LIMIT_MAX`
-and `RATE_LIMIT_WINDOW_MS` are passed through from the environment.
+named volume (`sharezk-db`). Compose variables, health checks and Docker Hub publishing:
+[docker.md](docker.md).

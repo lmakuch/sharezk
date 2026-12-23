@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { AntdRegistry } from "@ant-design/nextjs-registry";
 import "antd/dist/reset.css";
 import { Providers } from "@/components/providers";
+import { GithubLink } from "@/components/github-link";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -29,7 +30,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body>
         <AntdRegistry>
-          <Providers>{children}</Providers>
+          <Providers>
+            {children}
+            <GithubLink />
+          </Providers>
         </AntdRegistry>
       </body>
     </html>

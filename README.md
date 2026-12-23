@@ -67,4 +67,5 @@ See [`.env.example`](.env.example) for details.
 - [Architecture](docs/architecture.md) — zero-knowledge flow, formats, viewer behavior,
   admin panel, storage
 - [API](docs/api.md) — endpoints and payloads
-- [Development](docs/development.md) — project structure, scripts, Docker
+- [Docker](docs/docker.md) — compose setup, images, Docker Hub publishing
+- [Development](docs/development.md) — project structure, scripts
