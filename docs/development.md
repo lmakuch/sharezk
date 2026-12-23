@@ -38,6 +38,7 @@ src/
 │   ├── admin-api.ts            # Admin fetch client
 │   ├── admin-auth.ts           # Admin token/session helpers (server only)
 │   ├── limits.ts               # Shared upload limits + validation
+│   ├── link-fragment.ts        # Share-link fragment parsing (key/salt recovery)
 │   ├── share.ts                # Web Share API helpers
 │   ├── theme-mode.ts           # Light/dark mode store + theme validation
 │   ├── rate-limit.ts           # In-memory fixed-window rate limiter

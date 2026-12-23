@@ -20,8 +20,11 @@
 ## Viewer flow (`/p/<id>`)
 
 The viewer first peeks the secret's metadata (`?peek=1`, non-consuming) and classifies
-failures (expired/404, incomplete link, network with *Try again*, wrong key) instead of one
-generic error.
+failures (expired/404, network with *Try again*) instead of one generic error. A missing or
+invalid key in the link fragment does not dead-end: the viewer explains the problem and
+asks for the decryption key (or full link) on the page (`src/lib/link-fragment.ts` accepts
+a pasted full link or just the `#` fragment). Malformed keys are rejected before any
+secret is fetched, and a key that fails to decrypt returns to that input with a hint.
 
 - **Limited views:** secrets can cap their read count (`maxViews`; the burn-after-read switch
   is the special case of 1). Every read decrements the counter atomically and the last
@@ -29,7 +32,9 @@ generic error.
   is left (no password); backing out keeps the secret alive.
 - **Password-protected:** nothing is fetched up front. The password screen carries the
   last-view warning when only one view is left; the consuming `GET` only happens when the
-  password is submitted. Backing out never destroys an unread secret.
+  password is submitted. Backing out never destroys an unread secret. If the link is
+  missing its `#s=` salt, the same screen asks for both the password and the salt (or the
+  full link) before the secret is fetched.
 - After decryption the fragment is stripped from the address bar and the link is rebuilt
   for *Copy link*. Burned links offer *Repost* instead: the decrypted content (text or
   files) is handed to the create form in memory (`src/lib/repost.ts`) to mint a fresh

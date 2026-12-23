@@ -23,6 +23,7 @@ import {
   EyeOutlined,
   FireOutlined,
   GoogleOutlined,
+  KeyOutlined,
   LinkOutlined,
   LockOutlined,
   PlusOutlined,
@@ -47,6 +48,7 @@ import {
   type CloudProvider,
 } from "@/lib/cloud-save";
 import { decodeBase64Url, decryptBytes, deriveKey, importKey } from "@/lib/crypto";
+import { extractKey, extractSalt, parseFragment } from "@/lib/link-fragment";
 import { unpackPaste } from "@/lib/paste-payload";
 import { setRepostDraft } from "@/lib/repost";
 import { shareLink as shareSecretLink, useCanWebShare } from "@/lib/share";
@@ -74,11 +76,15 @@ interface DecryptedFiles {
 
 type DecryptedContent = DecryptedPaste | DecryptedFiles;
 
+/** Where the key came from — drives the hint shown when it does not work. */
+type KeySource = "fragment" | "entered";
+
 type ViewerState =
   | { status: "loading" }
   | { status: "error"; title: string; message: string; retryable: boolean }
   | { status: "confirm"; metadata: SecretMetadata }
-  | { status: "password"; metadata: SecretMetadata; salt: string }
+  | { status: "key"; metadata: SecretMetadata; error?: KeySource }
+  | { status: "password"; metadata: SecretMetadata; salt: string | null }
   | { status: "ready"; secret: SecretResponse; shareLink: string; content: DecryptedContent };
 
 /** Code-style paste view: sticky line numbers, zebra-striped rows. */
@@ -112,6 +118,9 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
   const router = useRouter();
   const [state, setState] = useState<ViewerState>({ status: "loading" });
   const [password, setPassword] = useState("");
+  const [saltInput, setSaltInput] = useState("");
+  const [keyInput, setKeyInput] = useState("");
+  const [manualKey, setManualKey] = useState<{ pasteId: string; key: string } | null>(null);
   const [unlocking, setUnlocking] = useState(false);
   const [zipping, setZipping] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -157,11 +166,11 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
     let cancelled = false;
 
     const load = async () => {
-      const rawFragment = window.location.hash.slice(1);
-      const fragment = new URLSearchParams(rawFragment);
-      const salt = fragment.get("s");
+      const manual = manualKey?.pasteId === pasteId ? manualKey : null;
+      const rawFragment = manual ? manual.key : window.location.hash.slice(1);
       // Keys live bare in the fragment (#<base64url>); legacy #k=<key> links still open.
-      const rawKey = fragment.get("k") ?? (salt ? null : rawFragment || null);
+      const { salt, key: rawKey } = parseFragment(rawFragment);
+      const keySource: KeySource = manual ? "entered" : "fragment";
 
       let metadata: SecretMetadata | null;
       try {
@@ -191,17 +200,10 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
         return;
       }
 
-      // An incomplete link can never be decrypted — fail before the secret is burned.
+      // Incomplete links can be completed on the page — ask for the missing part
+      // before the secret is touched. Password-protected secrets need both the
+      // password and the salt when the fragment is missing.
       if (metadata.passwordProtected) {
-        if (!salt) {
-          setState({
-            status: "error",
-            title: "Incomplete link",
-            message: "This link is missing its password salt. Make sure you copied the full link.",
-            retryable: false,
-          });
-          return;
-        }
         // Nothing has been fetched yet: the consuming GET only happens when the
         // password is submitted, so backing out at the password screen keeps
         // burn-after-read secrets alive. That screen carries the one-time warning.
@@ -211,12 +213,25 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
 
       if (!rawKey) {
         setState({
-          status: "error",
-          title: "Incomplete link",
-          message:
-            "This link is missing its decryption key. Make sure you copied the full link including the # part.",
-          retryable: false,
+          status: "key",
+          metadata,
+          error: rawFragment.trim().length > 0 ? "fragment" : undefined,
         });
+        return;
+      }
+
+      // Validate the key material before a burn-after-read secret is fetched. A
+      // malformed key in the link asks for the key instead of consuming the secret.
+      let key: CryptoKey;
+      try {
+        key = await importKey(rawKey);
+      } catch {
+        if (!cancelled) {
+          setState({ status: "key", metadata, error: keySource });
+        }
+        return;
+      }
+      if (cancelled) {
         return;
       }
 
@@ -253,12 +268,21 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
         return;
       }
 
+      let plain: Uint8Array<ArrayBuffer>;
       try {
-        const key = await importKey(rawKey);
-        const plain = await decryptBytes(decodeBase64Url(secret.ciphertext), key);
-        if (cancelled) {
-          return;
+        plain = await decryptBytes(decodeBase64Url(secret.ciphertext), key);
+      } catch {
+        // The key did not decrypt the secret — offer the key input with a hint.
+        if (!cancelled) {
+          setState({ status: "key", metadata, error: keySource });
         }
+        return;
+      }
+      if (cancelled) {
+        return;
+      }
+
+      try {
         finalize(secret, plain, rawKey);
       } catch {
         if (!cancelled) {
@@ -276,15 +300,52 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [pasteId, finalize, attempt]);
+  }, [pasteId, finalize, attempt, manualKey]);
+
+  const handleKeySubmit = async () => {
+    if (state.status !== "key" || unlocking) {
+      return;
+    }
+    const key = extractKey(keyInput);
+    if (!key) {
+      message.warning("Enter the missing part of the link — the part after the #.");
+      return;
+    }
+    setUnlocking(true);
+    try {
+      // Rejects malformed key material before a burn-after-read secret is fetched.
+      await importKey(key);
+    } catch {
+      setUnlocking(false);
+      message.warning("That does not look like a valid decryption key.");
+      return;
+    }
+    setManualKey({ pasteId, key });
+    setState({ status: "loading" });
+    setUnlocking(false);
+  };
 
   const handleUnlock = async () => {
     if (state.status !== "password" || unlocking) {
       return;
     }
+    const linkedSalt = state.salt;
+    const salt = linkedSalt ?? extractSalt(saltInput);
     if (password.length === 0) {
       message.warning("Please enter the password.");
       return;
+    }
+    if (!salt) {
+      message.warning("Please enter the salt from the shared link.");
+      return;
+    }
+    if (!linkedSalt) {
+      try {
+        decodeBase64Url(salt);
+      } catch {
+        message.warning("That does not look like a valid salt.");
+        return;
+      }
     }
     setUnlocking(true);
     try {
@@ -308,11 +369,15 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
         return;
       }
       try {
-        const key = await deriveKey(password, state.salt);
+        const key = await deriveKey(password, salt);
         const plain = await decryptBytes(decodeBase64Url(secret.ciphertext), key);
-        finalize(secret, plain, `s=${state.salt}`);
+        finalize(secret, plain, `s=${salt}`);
       } catch {
-        message.error("Wrong password. The secret could not be decrypted.");
+        message.error(
+          linkedSalt
+            ? "Wrong password. The secret could not be decrypted."
+            : "Wrong password or salt. The secret could not be decrypted.",
+        );
       }
     } finally {
       setUnlocking(false);
@@ -482,6 +547,64 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
     );
   }
 
+  if (state.status === "key") {
+    const invalid = state.error !== undefined;
+    return shell(
+      <Card>
+        <Flex vertical gap={16}>
+          <Flex vertical align="center" gap={4}>
+            <KeyOutlined style={{ fontSize: 28 }} />
+            <Title level={4} style={{ margin: "8px 0 0" }}>
+              {invalid ? "Invalid decryption key" : "Incomplete link"}
+            </Title>
+            <Text type="secondary" style={{ textAlign: "center" }}>
+              {invalid
+                ? "Enter the decryption key or paste the full link to open this secret."
+                : "This link is missing its decryption key. Paste the full link or just the part after the #."}
+            </Text>
+          </Flex>
+          {invalid ? (
+            <Alert
+              type="warning"
+              showIcon
+              title={
+                state.error === "fragment"
+                  ? "The key in this link is invalid"
+                  : "That key does not decrypt this secret"
+              }
+              description={
+                state.error === "fragment"
+                  ? "It may be corrupted, incomplete or belong to a different secret. Enter the correct decryption key below."
+                  : "Check the key and try again — or paste the full link."
+              }
+            />
+          ) : null}
+          <Input
+            size="large"
+            placeholder="Full link or #key"
+            value={keyInput}
+            onChange={(event) => setKeyInput(event.target.value)}
+            onPressEnter={() => {
+              void handleKeySubmit();
+            }}
+            autoFocus
+          />
+          <Button
+            type="primary"
+            size="large"
+            block
+            loading={unlocking}
+            onClick={() => {
+              void handleKeySubmit();
+            }}
+          >
+            Open secret
+          </Button>
+        </Flex>
+      </Card>,
+    );
+  }
+
   if (state.status === "confirm") {
     return shell(
       <Card>
@@ -518,6 +641,7 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
 
   if (state.status === "password") {
     const oneTime = state.metadata.destroyAfterRead;
+    const saltMissing = state.salt === null;
     return shell(
       <Card>
         <Flex vertical gap={16}>
@@ -530,7 +654,11 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
             <Title level={4} style={{ margin: "8px 0 0" }}>
               This secret is password protected
             </Title>
-            <Text type="secondary">Enter the password you received from the sender.</Text>
+            <Text type="secondary" style={{ textAlign: "center" }}>
+              {saltMissing
+                ? "This link is missing its password salt. Enter both the password and the salt from the shared link."
+                : "Enter the password you received from the sender."}
+            </Text>
           </Flex>
           {oneTime ? (
             <Alert
@@ -538,6 +666,18 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
               showIcon
               title="This secret can only be opened once"
               description="Unlocking destroys it on the server and it cannot be read afterwards. If you are not ready to read it now, just leave this page — until you unlock it, the secret stays intact."
+            />
+          ) : null}
+          {saltMissing ? (
+            <Input
+              size="large"
+              placeholder="Salt or full link"
+              value={saltInput}
+              onChange={(event) => setSaltInput(event.target.value)}
+              onPressEnter={() => {
+                void handleUnlock();
+              }}
+              autoFocus
             />
           ) : null}
           <Input.Password
@@ -548,7 +688,7 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
             onPressEnter={() => {
               void handleUnlock();
             }}
-            autoFocus
+            autoFocus={!saltMissing}
           />
           <Button
             type="primary"
