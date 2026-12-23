@@ -25,7 +25,31 @@ test("admin panel requires the token and lists stored secrets", async ({ page, r
   await page.getByPlaceholder("Admin token").fill(ADMIN_TOKEN);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText("Upload limits")).toBeVisible();
+  await expect(page.getByText("Default theme")).toBeVisible();
   await expect(page.getByText(id)).toBeVisible();
+});
+
+test("admin can set dark mode as the default for new visitors", async ({ page, request }) => {
+  const login = await request.post("/api/admin/login", { data: { token: ADMIN_TOKEN } });
+  expect(login.ok()).toBeTruthy();
+
+  try {
+    const updated = await request.put("/api/admin/theme", { data: { defaultTheme: "dark" } });
+    expect(updated.ok()).toBeTruthy();
+
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+
+    await page.evaluate(() => window.localStorage.setItem("sharezk-theme", "light"));
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+    const invalid = await request.put("/api/admin/theme", { data: { defaultTheme: "neon" } });
+    expect(invalid.status()).toBe(400);
+  } finally {
+    const restore = await request.put("/api/admin/theme", { data: { defaultTheme: "light" } });
+    expect(restore.ok()).toBeTruthy();
+  }
 });
 
 test("public config exposes the limits and the admin can change them", async ({ request }) => {

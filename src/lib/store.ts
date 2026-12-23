@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Pool } from "pg";
 import { DEFAULT_LIMITS, parseLimits, type AppLimits } from "@/lib/limits";
+import { DEFAULT_THEME_MODE, parseThemeMode, type ThemeMode } from "@/lib/theme-mode";
 
 /**
  * Paste store.
@@ -475,6 +476,7 @@ export function getStorageKind(): "postgres" | "memory" {
 // --- Settings ---------------------------------------------------------------
 
 const LIMITS_KEY = "limits";
+const THEME_DEFAULT_KEY = "default-theme";
 
 function getMemorySettings(): Map<string, string> {
   if (!globalForStore.__sharezkSettings) {
@@ -521,4 +523,38 @@ export async function setLimits(limits: AppLimits): Promise<AppLimits> {
   }
   getMemorySettings().set(LIMITS_KEY, value);
   return limits;
+}
+
+function parseStoredTheme(raw: string | undefined): ThemeMode {
+  return parseThemeMode(raw) ?? DEFAULT_THEME_MODE;
+}
+
+/** Deployment-wide default theme (admin-editable via /api/admin/theme). */
+export async function getDefaultTheme(): Promise<ThemeMode> {
+  const pg = getPg();
+  if (pg) {
+    await pg.schema;
+    const result = await pg.pool.query("SELECT value FROM settings WHERE key = $1", [
+      THEME_DEFAULT_KEY,
+    ]);
+    const raw = (result.rows[0] as { value?: string } | undefined)?.value;
+    return parseStoredTheme(raw);
+  }
+  return parseStoredTheme(getMemorySettings().get(THEME_DEFAULT_KEY));
+}
+
+/** Persists the default theme; expects already-validated input. */
+export async function setDefaultTheme(theme: ThemeMode): Promise<ThemeMode> {
+  const pg = getPg();
+  if (pg) {
+    await pg.schema;
+    await pg.pool.query(
+      `INSERT INTO settings (key, value) VALUES ($1, $2)
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+      [THEME_DEFAULT_KEY, theme],
+    );
+    return theme;
+  }
+  getMemorySettings().set(THEME_DEFAULT_KEY, theme);
+  return theme;
 }

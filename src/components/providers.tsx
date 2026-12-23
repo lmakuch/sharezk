@@ -6,13 +6,23 @@ import enUS from "antd/locale/en_US";
 import { darkThemeConfig, themeConfig } from "@/theme/theme";
 import {
   applyThemeMode,
-  getServerThemeMode,
   getThemeMode,
   subscribeThemeMode,
+  type ThemeMode,
 } from "@/lib/theme-mode";
 
-export function Providers({ children }: { children: ReactNode }) {
-  const mode = useSyncExternalStore(subscribeThemeMode, getThemeMode, getServerThemeMode);
+export function Providers({
+  children,
+  defaultTheme,
+}: {
+  children: ReactNode;
+  defaultTheme: ThemeMode;
+}) {
+  const mode = useSyncExternalStore(
+    subscribeThemeMode,
+    getThemeMode,
+    () => defaultTheme,
+  );
 
   useEffect(() => {
     applyThemeMode(mode);

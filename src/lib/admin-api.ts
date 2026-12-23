@@ -1,5 +1,6 @@
 import { readErrorDetail, type SecretKind } from "@/lib/api";
 import type { AppLimits } from "@/lib/limits";
+import type { ThemeMode } from "@/lib/theme-mode";
 
 export interface AdminSecret {
   id: string;
@@ -20,6 +21,7 @@ export interface AdminSecretsResponse {
   now: number;
   items: AdminSecret[];
   limits: AppLimits;
+  defaultTheme: ThemeMode;
 }
 
 /** `"unauthorized"` means login required, `"disabled"` means no ADMIN_TOKEN set. */
@@ -112,4 +114,23 @@ export async function updateAdminLimits(limits: AppLimits): Promise<AppLimits> {
     );
   }
   return (await response.json()) as AppLimits;
+}
+
+export async function updateAdminTheme(theme: ThemeMode): Promise<ThemeMode> {
+  const response = await fetch("/api/admin/theme", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ defaultTheme: theme }),
+  });
+  if (response.status === 401) {
+    throw new Error("Your admin session has expired. Sign in again.");
+  }
+  if (!response.ok) {
+    throw new Error(
+      (await readErrorDetail(response)) ??
+        `Saving the default theme failed with status ${response.status}.`,
+    );
+  }
+  const body = (await response.json()) as { defaultTheme?: unknown };
+  return body.defaultTheme === "dark" ? "dark" : "light";
 }

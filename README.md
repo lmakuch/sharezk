@@ -56,10 +56,10 @@ docker compose up --build
 - **Save to cloud** — Google Drive / Dropbox, fully client-side OAuth
 - **Download all as ZIP** — packed in the browser, no dependencies
 - **Metadata stripping** — EXIF/IPTC/XMP/ID3/PDF info removed before encryption
-- **Native share & dark mode** — Web Share API on mobile, light/dark theme with system
-  preference
+- **Native share & dark mode** — Web Share API on mobile, light/dark theme with an
+  admin-configurable default
 - **Admin panel** — `/admin`, gated by `ADMIN_TOKEN`: stats, secret metadata (never
-  content), editable upload limits, revoke, prune
+  content), editable upload limits and default theme, revoke, prune
 
 ## Configuration
 

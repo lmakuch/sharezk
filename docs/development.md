@@ -12,7 +12,7 @@ src/
 │   ├── api/pastes/route.ts     # POST: store a secret
 │   ├── api/pastes/[id]/route.ts# GET / peek / delete a secret
 │   ├── api/config/route.ts     # GET: public upload limits
-│   ├── api/admin/              # login/logout, secrets, limits, prune
+│   ├── api/admin/              # login/logout, secrets, limits, theme, prune
 │   ├── api/health/route.ts     # GET: container health probe
 │   ├── error.tsx               # Error boundary for unexpected failures
 │   └── not-found.tsx
@@ -39,7 +39,7 @@ src/
 │   ├── admin-auth.ts           # Admin token/session helpers (server only)
 │   ├── limits.ts               # Shared upload limits + validation
 │   ├── share.ts                # Web Share API helpers
-│   ├── theme-mode.ts           # Light/dark mode store
+│   ├── theme-mode.ts           # Light/dark mode store + theme validation
 │   ├── rate-limit.ts           # In-memory fixed-window rate limiter
 │   └── store.ts                # Server-side store (PostgreSQL, in-memory fallback)
 ├── theme/theme.ts              # antd design tokens

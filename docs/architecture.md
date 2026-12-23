@@ -61,8 +61,9 @@ neither is configured, the whole *Save to* section is omitted.
 (10/min per IP); sessions live in an HttpOnly, SameSite=Strict cookie containing a SHA-256
 hash of the token (8 h). The dashboard shows aggregate stats and a metadata table of stored
 secrets (ID, kind, payload size, flags, relative created/expires with the exact date on
-hover) plus revoke and prune-expired actions. The admin never sees secret content — only
-ciphertext and metadata.
+hover) plus revoke and prune-expired actions. Upload limits and the default theme are
+admin-editable at runtime. The admin never sees secret content — only ciphertext and
+metadata.
 
 ## Storage & rate limiting
 
@@ -90,6 +91,8 @@ only), plus `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
 
 ## Theme & sharing
 
-The UI supports light/dark mode (`src/lib/theme-mode.ts`, stored in `localStorage`, system
-preference as default, toggled via the button next to the GitHub link). On devices with the
-Web Share API the create result and viewer additionally offer a native *Share* button.
+The UI supports light/dark mode (`src/lib/theme-mode.ts`). The deployment default is
+admin-configurable (`/api/admin/theme`, stored in `settings`, light until changed) and is
+applied server-side before the first paint; the toggle next to the GitHub link stores a
+per-visitor override in `localStorage`. On devices with the Web Share API the create result
+and viewer additionally offer a native *Share* button.

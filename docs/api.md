@@ -30,12 +30,15 @@ Secret responses are sent with `Cache-Control: no-store`.
 - `POST /api/admin/login` — `{ token }` → sets the HttpOnly session cookie; `401` on a wrong
   token, `429` when rate limited
 - `POST /api/admin/logout` — clears the session cookie
-- `GET /api/admin/secrets` — `{ storage, now, items, limits }` metadata of all stored secrets
+- `GET /api/admin/secrets` — `{ storage, now, items, limits, defaultTheme }` metadata of all
+  stored secrets
 - `DELETE /api/admin/secrets/:id` — revoke without a delete token (`204` / `404`)
 - `POST /api/admin/prune` — delete expired rows → `{ removed }`
 - `GET /api/admin/limits` · `PUT /api/admin/limits` — read/update the upload limits
   (`{ maxFileSizeBytes, maxTotalSizeBytes }`, whole bytes between 1 KB and 100 MB, total at
   least as large as a single file)
+- `GET /api/admin/theme` · `PUT /api/admin/theme` — read/update the default theme
+  (`{ defaultTheme: "light" | "dark" }`)
 
 ## Config
 

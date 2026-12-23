@@ -3,11 +3,13 @@ import {
   consumePaste,
   deletePaste,
   deletePasteById,
+  getDefaultTheme,
   getStorageKind,
   listPastes,
   peekPaste,
   pruneExpiredPastes,
   savePaste,
+  setDefaultTheme,
 } from "@/lib/store";
 
 const base = {
@@ -103,5 +105,13 @@ describe("memory store", () => {
     const consumed = await consumePaste(id);
     expect(consumed).toMatchObject({ destroyAfterRead: true, maxViews: 0 });
     expect(await consumePaste(id)).toBeNull();
+  });
+
+  it("stores the admin-configured default theme", async () => {
+    expect(await getDefaultTheme()).toBe("light");
+    expect(await setDefaultTheme("dark")).toBe("dark");
+    expect(await getDefaultTheme()).toBe("dark");
+    expect(await setDefaultTheme("light")).toBe("light");
+    expect(await getDefaultTheme()).toBe("light");
   });
 });

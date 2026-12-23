@@ -1,24 +1,42 @@
-/** Light/dark theme mode backed by localStorage with a system-preference default. */
+/** Light/dark theme mode backed by localStorage with an admin-configured default. */
 
 export type ThemeMode = "light" | "dark";
+
+/** Deployment default until an admin configures another one (see /api/admin/theme). */
+export const DEFAULT_THEME_MODE: ThemeMode = "light";
 
 const STORAGE_KEY = "sharezk-theme";
 const listeners = new Set<() => void>();
 let current: ThemeMode | null = null;
 
+/** Validates a theme mode from an untrusted source. Returns `null` when invalid. */
+export function parseThemeMode(value: unknown): ThemeMode | null {
+  return value === "light" || value === "dark" ? value : null;
+}
+
+function readDefaultMode(): ThemeMode {
+  if (typeof document !== "undefined") {
+    const configured = parseThemeMode(document.documentElement.dataset.themeDefault);
+    if (configured) {
+      return configured;
+    }
+  }
+  return DEFAULT_THEME_MODE;
+}
+
 function readInitialMode(): ThemeMode {
   if (typeof window === "undefined") {
-    return "light";
+    return DEFAULT_THEME_MODE;
   }
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    if (stored === "light" || stored === "dark") {
+    const stored = parseThemeMode(window.localStorage.getItem(STORAGE_KEY));
+    if (stored) {
       return stored;
     }
   } catch {
-    // Storage unavailable (private mode) — fall through to the system preference.
+    // Storage unavailable (private mode) — fall through to the admin-configured default.
   }
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return readDefaultMode();
 }
 
 export function getThemeMode(): ThemeMode {
@@ -26,10 +44,6 @@ export function getThemeMode(): ThemeMode {
     current = readInitialMode();
   }
   return current;
-}
-
-export function getServerThemeMode(): ThemeMode {
-  return "light";
 }
 
 export function subscribeThemeMode(listener: () => void): () => void {

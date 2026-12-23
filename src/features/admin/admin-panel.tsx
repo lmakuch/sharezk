@@ -12,6 +12,7 @@ import {
   InputNumber,
   Popconfirm,
   Result,
+  Segmented,
   Spin,
   Statistic,
   Table,
@@ -26,8 +27,10 @@ import {
   FireOutlined,
   LockOutlined,
   LogoutOutlined,
+  MoonOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
+  SunOutlined,
 } from "@ant-design/icons";
 import {
   adminLogin,
@@ -36,9 +39,11 @@ import {
   fetchAdminSecrets,
   pruneAdminSecrets,
   updateAdminLimits,
+  updateAdminTheme,
   type AdminSecret,
   type AdminSecretsLookup,
 } from "@/lib/admin-api";
+import type { ThemeMode } from "@/lib/theme-mode";
 
 const { Text, Title } = Typography;
 
@@ -102,6 +107,8 @@ export function AdminPanel() {
   const [fileLimitMb, setFileLimitMb] = useState<number | null>(10);
   const [totalLimitMb, setTotalLimitMb] = useState<number | null>(25);
   const [savingLimits, setSavingLimits] = useState(false);
+  const [defaultTheme, setDefaultTheme] = useState<ThemeMode>("light");
+  const [savingTheme, setSavingTheme] = useState(false);
 
   const applyLookup = useCallback((result: AdminSecretsLookup) => {
     if (result === "disabled") {
@@ -117,6 +124,7 @@ export function AdminPanel() {
     setSnapshotAt(result.now);
     setFileLimitMb(bytesToMegabytes(result.limits.maxFileSizeBytes));
     setTotalLimitMb(bytesToMegabytes(result.limits.maxTotalSizeBytes));
+    setDefaultTheme(result.defaultTheme);
     setPhase("ready");
   }, []);
 
@@ -134,23 +142,9 @@ export function AdminPanel() {
     const load = async () => {
       try {
         const result = await fetchAdminSecrets();
-        if (cancelled) {
-          return;
+        if (!cancelled) {
+          applyLookup(result);
         }
-        if (result === "disabled") {
-          setPhase("disabled");
-          return;
-        }
-        if (result === "unauthorized") {
-          setPhase("login");
-          return;
-        }
-        setItems(result.items);
-        setStorage(result.storage);
-        setSnapshotAt(result.now);
-        setFileLimitMb(bytesToMegabytes(result.limits.maxFileSizeBytes));
-        setTotalLimitMb(bytesToMegabytes(result.limits.maxTotalSizeBytes));
-        setPhase("ready");
       } catch {
         if (!cancelled) {
           setPhase("error");
@@ -162,7 +156,7 @@ export function AdminPanel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [applyLookup]);
 
   const handleSignIn = async () => {
     if (signingIn || token.length === 0) {
@@ -243,6 +237,24 @@ export function AdminPanel() {
       message.error(error instanceof Error ? error.message : "Deleting the secret failed.");
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const handleSaveTheme = async () => {
+    if (savingTheme) {
+      return;
+    }
+    setSavingTheme(true);
+    try {
+      const saved = await updateAdminTheme(defaultTheme);
+      setDefaultTheme(saved);
+      message.success("Default theme saved.");
+    } catch (error) {
+      message.error(
+        error instanceof Error ? error.message : "Saving the default theme failed.",
+      );
+    } finally {
+      setSavingTheme(false);
     }
   };
 
@@ -589,6 +601,43 @@ export function AdminPanel() {
               <Text type="secondary" style={{ fontSize: 11, maxWidth: 380 }}>
                 Applies immediately to new secrets — the create form picks these values up
                 from /api/config. Keep them below your hosting limit (e.g. 4.5 MB on Vercel).
+              </Text>
+            </Flex>
+          </Card>
+
+          <Card
+            size="small"
+            title="Default theme"
+            extra={
+              <Button
+                type="primary"
+                size="small"
+                loading={savingTheme}
+                onClick={() => {
+                  void handleSaveTheme();
+                }}
+              >
+                Save theme
+              </Button>
+            }
+          >
+            <Flex gap={16} wrap align="center">
+              <Flex vertical gap={4}>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  Theme for new visitors
+                </Text>
+                <Segmented<ThemeMode>
+                  value={defaultTheme}
+                  onChange={(value) => setDefaultTheme(value)}
+                  options={[
+                    { value: "light", label: "Light", icon: <SunOutlined /> },
+                    { value: "dark", label: "Dark", icon: <MoonOutlined /> },
+                  ]}
+                />
+              </Flex>
+              <Text type="secondary" style={{ fontSize: 11, maxWidth: 380 }}>
+                Applies to visitors without a saved theme choice — the toggle in the corner
+                lets everyone switch modes at any time.
               </Text>
             </Flex>
           </Card>

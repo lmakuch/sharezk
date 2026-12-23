@@ -1,10 +1,13 @@
 import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
 import { Geist, Geist_Mono } from "next/font/google";
 import { AntdRegistry } from "@ant-design/nextjs-registry";
 import "antd/dist/reset.css";
 import { Providers } from "@/components/providers";
 import { GithubLink } from "@/components/github-link";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { getDefaultTheme } from "@/lib/store";
+import { DEFAULT_THEME_MODE, type ThemeMode } from "@/lib/theme-mode";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -17,9 +20,12 @@ export const viewport: Viewport = {
   ],
 };
 
-// Applies the stored/system theme before the first paint so dark-mode users
-// never see a light flash (mirrors src/lib/theme-mode.ts).
-const themeInitScript = `(function(){try{var m=localStorage.getItem("sharezk-theme");if(m!=="light"&&m!=="dark"){m=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",m);document.documentElement.style.colorScheme=m}catch(e){}})()`;
+// Applies the admin-configured default (or the visitor's stored override) before
+// the first paint so nobody sees a flash of the wrong theme (mirrors
+// src/lib/theme-mode.ts).
+function buildThemeInitScript(defaultTheme: ThemeMode): string {
+  return `(function(){var m=${JSON.stringify(defaultTheme)};try{var s=localStorage.getItem("sharezk-theme");if(s==="light"||s==="dark"){m=s}}catch(e){}document.documentElement.setAttribute("data-theme",m);document.documentElement.style.colorScheme=m})()`;
+}
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -40,22 +46,27 @@ export const metadata: Metadata = {
     "Share secrets, passwords and files with client-side encryption. The decryption key lives in the URL fragment and never reaches the server.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // The default theme is admin-editable at runtime, so the document renders per request.
+  await connection();
+  const defaultTheme = await getDefaultTheme().catch(() => DEFAULT_THEME_MODE);
+
   return (
     <html
       lang="en"
-      data-theme="light"
+      data-theme={defaultTheme}
+      data-theme-default={defaultTheme}
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable}`}
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <script dangerouslySetInnerHTML={{ __html: buildThemeInitScript(defaultTheme) }} />
       </head>
       <body>
         <AntdRegistry>
-          <Providers>
+          <Providers defaultTheme={defaultTheme}>
             {children}
-            <ThemeToggle />
+            <ThemeToggle defaultTheme={defaultTheme} />
             <GithubLink />
           </Providers>
         </AntdRegistry>
