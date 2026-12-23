@@ -4,5 +4,6 @@ node_modules
 .env*
 *.log
 README.md
+docs
 Dockerfile
 docker-compose.yml
