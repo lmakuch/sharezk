@@ -29,7 +29,13 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000). Without `DATABASE_URL` an in-memory
 store is used (secrets vanish on restart).
 
-Or with PostgreSQL via Docker:
+Or straight from Docker Hub (same in-memory fallback):
+
+```bash
+docker run -d --name sharezk -p 3000:3000 lmakuch/sharezk
+```
+
+Or the full stack (app + PostgreSQL) with Compose:
 
 ```bash
 docker compose up --build

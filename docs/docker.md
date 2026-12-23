@@ -6,6 +6,31 @@
   health check on `GET /api/health` (every 30 s, start period 15 s)
 - **Database:** `postgres:17-alpine` via `docker-compose.yml` (named volume `sharezk-db`)
 
+## Run with docker run
+
+Single container using the in-memory store (secrets vanish on restart):
+
+```bash
+docker run -d --name sharezk -p 3000:3000 lmakuch/sharezk
+```
+
+With PostgreSQL — create a network and run both containers:
+
+```bash
+docker network create sharezk
+docker run -d --name sharezk-db --network sharezk \
+  -e POSTGRES_USER=sharezk -e POSTGRES_PASSWORD=sharezk -e POSTGRES_DB=sharezk \
+  -v sharezk-db:/var/lib/postgresql/data postgres:17-alpine
+docker run -d --name sharezk --network sharezk -p 3000:3000 \
+  -e DATABASE_URL=postgres://sharezk:sharezk@sharezk-db:5432/sharezk \
+  -e ADMIN_TOKEN=change-me \
+  lmakuch/sharezk
+```
+
+`ADMIN_TOKEN` enables `/admin`. `NEXT_PUBLIC_*` values are inlined at build time and
+cannot be passed with `docker run -e` — use the Compose build or a published image that
+was built with them.
+
 ## Run with Compose
 
 Build locally and start app + PostgreSQL:
