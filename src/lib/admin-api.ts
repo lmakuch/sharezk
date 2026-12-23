@@ -6,6 +6,8 @@ export interface AdminSecret {
   kind: SecretKind;
   passwordProtected: boolean;
   destroyAfterRead: boolean;
+  /** Remaining allowed views (`null` = unlimited). */
+  maxViews: number | null;
   createdAt: number;
   expiresAt: number;
   /** Ciphertext size in bytes — approximates the content size. */

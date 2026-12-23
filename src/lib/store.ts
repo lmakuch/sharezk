@@ -25,6 +25,8 @@ export interface CreatePasteInput {
   ttlSeconds: number;
   destroyAfterRead: boolean;
   passwordProtected: boolean;
+  /** Delete after this many views. `destroyAfterRead` wins and caps it at 1. */
+  maxViews?: number | null;
 }
 
 export interface CreatedPaste {
@@ -38,7 +40,10 @@ export interface StoredPaste {
   ciphertext: string;
   kind: "paste" | "file";
   passwordProtected: boolean;
+  /** For peek/list: the next read destroys the secret. For consume: this read destroyed it. */
   destroyAfterRead: boolean;
+  /** Remaining allowed views (`null` = unlimited, `0` = consumed by this read). */
+  maxViews: number | null;
 }
 
 /** Metadata of a stored paste, without the ciphertext. */
@@ -66,6 +71,7 @@ interface PasteRow {
   kind: string;
   password_protected: boolean;
   destroy_after_read: boolean;
+  max_views: number | null;
   expires_at: string | number;
 }
 
@@ -100,11 +106,13 @@ async function ensureSchema(pool: Pool): Promise<void> {
       kind TEXT NOT NULL,
       password_protected BOOLEAN NOT NULL,
       destroy_after_read BOOLEAN NOT NULL,
+      max_views INTEGER,
       delete_token_hash TEXT NOT NULL,
       created_at BIGINT NOT NULL,
       expires_at BIGINT NOT NULL
     )
   `);
+  await pool.query("ALTER TABLE pastes ADD COLUMN IF NOT EXISTS max_views INTEGER");
   await pool.query("CREATE INDEX IF NOT EXISTS pastes_expires_at_idx ON pastes (expires_at)");
   await pool.query(`
     CREATE TABLE IF NOT EXISTS settings (
@@ -114,13 +122,26 @@ async function ensureSchema(pool: Pool): Promise<void> {
   `);
 }
 
+function effectiveMaxViews(row: {
+  max_views?: number | null;
+  destroy_after_read: boolean;
+}): number | null {
+  if (row.max_views !== null && row.max_views !== undefined) {
+    return Number(row.max_views);
+  }
+  // Legacy rows: a plain burn-after-read flag means exactly one view.
+  return row.destroy_after_read ? 1 : null;
+}
+
 function rowToPaste(row: PasteRow): StoredPaste {
+  const maxViews = effectiveMaxViews(row);
   return {
     id: row.id,
     ciphertext: row.ciphertext,
     kind: row.kind === "file" ? "file" : "paste",
     passwordProtected: row.password_protected,
-    destroyAfterRead: row.destroy_after_read,
+    destroyAfterRead: maxViews === 1,
+    maxViews,
   };
 }
 
@@ -158,20 +179,27 @@ export async function savePaste(input: CreatePasteInput): Promise<CreatedPaste> 
   const deleteTokenHash = hashDeleteToken(deleteToken);
   const now = Date.now();
   const expiresAt = now + input.ttlSeconds * 1000;
+  const requestedMaxViews =
+    typeof input.maxViews === "number" && Number.isInteger(input.maxViews) && input.maxViews >= 1
+      ? input.maxViews
+      : null;
+  const maxViews = input.destroyAfterRead ? 1 : requestedMaxViews;
+  const destroyAfterRead = maxViews === 1;
 
   const pg = getPg();
   if (pg) {
     await pg.schema;
     await pg.pool.query(
       `INSERT INTO pastes
-         (id, ciphertext, kind, password_protected, destroy_after_read, delete_token_hash, created_at, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+         (id, ciphertext, kind, password_protected, destroy_after_read, max_views, delete_token_hash, created_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         id,
         input.ciphertext,
         input.kind,
         input.passwordProtected,
-        input.destroyAfterRead,
+        destroyAfterRead,
+        maxViews,
         deleteTokenHash,
         now,
         expiresAt,
@@ -189,7 +217,8 @@ export async function savePaste(input: CreatePasteInput): Promise<CreatedPaste> 
     ciphertext: input.ciphertext,
     kind: input.kind,
     passwordProtected: input.passwordProtected,
-    destroyAfterRead: input.destroyAfterRead,
+    destroyAfterRead,
+    maxViews,
     deleteTokenHash,
     expiresAt,
     createdAt: now,
@@ -198,8 +227,8 @@ export async function savePaste(input: CreatePasteInput): Promise<CreatedPaste> 
 }
 
 /**
- * Returns the paste and enforces burn-after-read: when the paste is marked
- * `destroyAfterRead` it is removed atomically by this call.
+ * Returns the paste and enforces the view limit: the last allowed view
+ * deletes the secret atomically, earlier views decrement the counter.
  */
 export async function consumePaste(id: string): Promise<StoredPaste | null> {
   const now = Date.now();
@@ -208,18 +237,30 @@ export async function consumePaste(id: string): Promise<StoredPaste | null> {
   if (pg) {
     await pg.schema;
 
-    const burned = await pg.pool.query(
+    const last = await pg.pool.query(
       `DELETE FROM pastes
-       WHERE id = $1 AND destroy_after_read = true AND expires_at > $2
-       RETURNING id, ciphertext, kind, password_protected, destroy_after_read`,
+       WHERE id = $1 AND expires_at > $2
+         AND COALESCE(max_views, CASE WHEN destroy_after_read THEN 1 ELSE NULL END) = 1
+       RETURNING id, ciphertext, kind, password_protected, destroy_after_read, max_views`,
       [id, now],
     );
-    if (burned.rows.length > 0) {
-      return rowToPaste(burned.rows[0] as PasteRow);
+    if (last.rows.length > 0) {
+      return { ...rowToPaste(last.rows[0] as PasteRow), destroyAfterRead: true, maxViews: 0 };
+    }
+
+    const decremented = await pg.pool.query(
+      `UPDATE pastes
+       SET max_views = max_views - 1
+       WHERE id = $1 AND expires_at > $2 AND max_views > 1
+       RETURNING id, ciphertext, kind, password_protected, destroy_after_read, max_views`,
+      [id, now],
+    );
+    if (decremented.rows.length > 0) {
+      return { ...rowToPaste(decremented.rows[0] as PasteRow), destroyAfterRead: false };
     }
 
     const remaining = await pg.pool.query(
-      `SELECT id, ciphertext, kind, password_protected, destroy_after_read, expires_at
+      `SELECT id, ciphertext, kind, password_protected, destroy_after_read, max_views, expires_at
        FROM pastes WHERE id = $1`,
       [id],
     );
@@ -231,7 +272,12 @@ export async function consumePaste(id: string): Promise<StoredPaste | null> {
       await pg.pool.query("DELETE FROM pastes WHERE id = $1", [id]).catch(() => {});
       return null;
     }
-    return rowToPaste(row);
+    const paste = rowToPaste(row);
+    if (paste.maxViews !== null) {
+      // A concurrent request consumed the remaining views.
+      return null;
+    }
+    return { ...paste, destroyAfterRead: false };
   }
 
   const store = getMemoryStore();
@@ -243,16 +289,22 @@ export async function consumePaste(id: string): Promise<StoredPaste | null> {
     store.delete(id);
     return null;
   }
-  if (row.destroyAfterRead) {
-    store.delete(id);
-  }
-  return {
+  const limit = row.maxViews ?? (row.destroyAfterRead ? 1 : null);
+  const base = {
     id: row.id,
     ciphertext: row.ciphertext,
     kind: row.kind,
     passwordProtected: row.passwordProtected,
-    destroyAfterRead: row.destroyAfterRead,
   };
+  if (limit === null) {
+    return { ...base, destroyAfterRead: false, maxViews: null };
+  }
+  if (limit <= 1) {
+    store.delete(id);
+    return { ...base, destroyAfterRead: true, maxViews: 0 };
+  }
+  row.maxViews = limit - 1;
+  return { ...base, destroyAfterRead: false, maxViews: limit - 1 };
 }
 
 /**
@@ -266,7 +318,7 @@ export async function peekPaste(id: string): Promise<PasteMetadata | null> {
   if (pg) {
     await pg.schema;
     const result = await pg.pool.query(
-      `SELECT id, kind, password_protected, destroy_after_read, expires_at
+      `SELECT id, kind, password_protected, destroy_after_read, max_views, expires_at
        FROM pastes WHERE id = $1`,
       [id],
     );
@@ -278,11 +330,13 @@ export async function peekPaste(id: string): Promise<PasteMetadata | null> {
       await pg.pool.query("DELETE FROM pastes WHERE id = $1", [id]).catch(() => {});
       return null;
     }
+    const maxViews = effectiveMaxViews(row);
     return {
       id: row.id,
       kind: row.kind === "file" ? "file" : "paste",
       passwordProtected: row.password_protected,
-      destroyAfterRead: row.destroy_after_read,
+      destroyAfterRead: maxViews === 1,
+      maxViews,
     };
   }
 
@@ -295,11 +349,13 @@ export async function peekPaste(id: string): Promise<PasteMetadata | null> {
     store.delete(id);
     return null;
   }
+  const maxViews = row.maxViews ?? (row.destroyAfterRead ? 1 : null);
   return {
     id: row.id,
     kind: row.kind,
     passwordProtected: row.passwordProtected,
-    destroyAfterRead: row.destroyAfterRead,
+    destroyAfterRead: maxViews === 1,
+    maxViews,
   };
 }
 
@@ -333,6 +389,8 @@ export interface AdminPaste {
   kind: "paste" | "file";
   passwordProtected: boolean;
   destroyAfterRead: boolean;
+  /** Remaining allowed views (`null` = unlimited). */
+  maxViews: number | null;
   createdAt: number;
   expiresAt: number;
   /** Ciphertext size in bytes — approximates the content size (plus ~28 B IV/GCM tag). */
@@ -345,31 +403,42 @@ export async function listPastes(): Promise<AdminPaste[]> {
   if (pg) {
     await pg.schema;
     const result = await pg.pool.query(
-      `SELECT id, kind, password_protected, destroy_after_read, created_at, expires_at,
+      `SELECT id, kind, password_protected, destroy_after_read, max_views, created_at, expires_at,
               LENGTH(ciphertext) AS ciphertext_length
        FROM pastes ORDER BY created_at DESC`,
     );
-    return result.rows.map((row) => ({
-      id: row.id as string,
-      kind: row.kind === "file" ? ("file" as const) : ("paste" as const),
-      passwordProtected: row.password_protected as boolean,
-      destroyAfterRead: row.destroy_after_read as boolean,
-      createdAt: Number(row.created_at),
-      expiresAt: Number(row.expires_at),
-      size: Math.floor((Number(row.ciphertext_length) * 3) / 4),
-    }));
+    return result.rows.map((row) => {
+      const maxViews = effectiveMaxViews({
+        max_views: row.max_views as number | null,
+        destroy_after_read: row.destroy_after_read as boolean,
+      });
+      return {
+        id: row.id as string,
+        kind: row.kind === "file" ? ("file" as const) : ("paste" as const),
+        passwordProtected: row.password_protected as boolean,
+        destroyAfterRead: maxViews === 1,
+        maxViews,
+        createdAt: Number(row.created_at),
+        expiresAt: Number(row.expires_at),
+        size: Math.floor((Number(row.ciphertext_length) * 3) / 4),
+      };
+    });
   }
 
   return Array.from(getMemoryStore().values())
-    .map((row) => ({
-      id: row.id,
-      kind: row.kind,
-      passwordProtected: row.passwordProtected,
-      destroyAfterRead: row.destroyAfterRead,
-      createdAt: row.createdAt ?? row.expiresAt,
-      expiresAt: row.expiresAt,
-      size: Math.floor((row.ciphertext.length * 3) / 4),
-    }))
+    .map((row) => {
+      const maxViews = row.maxViews ?? (row.destroyAfterRead ? 1 : null);
+      return {
+        id: row.id,
+        kind: row.kind,
+        passwordProtected: row.passwordProtected,
+        destroyAfterRead: maxViews === 1,
+        maxViews,
+        createdAt: row.createdAt ?? row.expiresAt,
+        expiresAt: row.expiresAt,
+        size: Math.floor((row.ciphertext.length * 3) / 4),
+      };
+    })
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 

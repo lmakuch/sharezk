@@ -411,8 +411,10 @@ export function AdminPanel() {
             <Tag color="orange" icon={<FireOutlined />}>
               One-time
             </Tag>
+          ) : item.maxViews !== null ? (
+            <Tag color="gold">{item.maxViews} views</Tag>
           ) : null}
-          {!item.passwordProtected && !item.destroyAfterRead ? (
+          {!item.passwordProtected && !item.destroyAfterRead && item.maxViews === null ? (
             <Text type="secondary">—</Text>
           ) : null}
         </Flex>

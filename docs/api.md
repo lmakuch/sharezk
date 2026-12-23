@@ -5,14 +5,18 @@ All endpoints are rate limited per IP (`429` + `Retry-After`).
 ## Secrets
 
 - `POST /api/pastes` — store a secret
-  - body: `{ ciphertext, kind, ttlSeconds, destroyAfterRead, passwordProtected }`
+  - body: `{ ciphertext, kind, ttlSeconds, destroyAfterRead, passwordProtected, maxViews }`
+    (`maxViews` = delete after N views; `destroyAfterRead: true` caps it at 1, `null` =
+    unlimited)
   - response: `{ id, deleteToken }` (`deleteToken` is returned once; the server stores only
     its SHA-256); `413` when the ciphertext exceeds the configured size limit
-- `GET /api/pastes/:id` — returns the secret once (atomically deletes it when
-  `destroyAfterRead` is set); `404` when expired or unknown
+- `GET /api/pastes/:id` — returns the secret and counts the view; the last allowed view
+  deletes it atomically. Response: `{ ciphertext, kind, passwordProtected,
+  destroyedAfterRead, remainingViews }` (`destroyedAfterRead: true` when this read
+  destroyed the secret, `remainingViews: null` = unlimited); `404` when expired or unknown
 - `GET /api/pastes/:id?peek=1` — metadata-only lookup (`kind`, `passwordProtected`,
-  `destroyAfterRead`) that does not consume the secret; used by the viewer to ask for
-  confirmation/credentials before a burn-after-read secret is opened
+  `destroyAfterRead`, `maxViews`) that does not consume the secret; used by the viewer to
+  ask for confirmation/credentials before the last allowed view
 - `DELETE /api/pastes/:id` — revokes the secret early; requires the `x-delete-token` header
   → `204` on success, `404` when unknown or token mismatches
 

@@ -35,7 +35,7 @@ body {
 .github-link,
 .theme-toggle {
   position: fixed;
-  top: 12px;
+  bottom: 12px;
   z-index: 10;
   display: grid;
   place-items: center;
@@ -376,6 +376,10 @@ body {
   background-color: #ffffff;
 }
 
+.markdown-editor-source {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .markdown-editor-pane {
   display: flex;
   flex-direction: column;
@@ -527,6 +531,11 @@ body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 200px 220px;
     height: auto;
+  }
+
+  .markdown-editor-source {
+    grid-template-rows: 320px;
+    height: 320px;
   }
 
   .markdown-editor-pane + .markdown-editor-pane {

@@ -30,6 +30,7 @@ export async function GET(request: Request, context: RouteContext<"/api/pastes/[
       kind: metadata.kind,
       passwordProtected: metadata.passwordProtected,
       destroyAfterRead: metadata.destroyAfterRead,
+      maxViews: metadata.maxViews,
     });
   }
 
@@ -47,6 +48,7 @@ export async function GET(request: Request, context: RouteContext<"/api/pastes/[
     kind: paste.kind,
     passwordProtected: paste.passwordProtected,
     destroyedAfterRead: paste.destroyAfterRead,
+    remainingViews: paste.maxViews,
   });
 }
 

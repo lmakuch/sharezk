@@ -33,10 +33,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  const { ciphertext, kind, ttlSeconds, destroyAfterRead, passwordProtected } = body as Record<
-    string,
-    unknown
-  >;
+  const { ciphertext, kind, ttlSeconds, destroyAfterRead, passwordProtected, maxViews } =
+    body as Record<string, unknown>;
 
   if (typeof ciphertext !== "string" || ciphertext.length === 0) {
     return NextResponse.json({ error: "Invalid ciphertext." }, { status: 400 });
@@ -71,6 +69,10 @@ export async function POST(request: Request) {
     ttlSeconds,
     destroyAfterRead: destroyAfterRead === true,
     passwordProtected: passwordProtected === true,
+    maxViews:
+      typeof maxViews === "number" && Number.isInteger(maxViews) && maxViews >= 1 && maxViews <= 1000
+        ? maxViews
+        : null,
   });
 
   return NextResponse.json({ id, deleteToken }, { status: 201 });

@@ -21,6 +21,16 @@ describe("packPaste / unpackPaste", () => {
     expect(unpackPaste(packPaste({ text: "" }))).toEqual({ text: "" });
   });
 
+  it("marks source-format pastes and implies the markdown flag", () => {
+    const packed = packPaste({ text: "**raw**", source: true });
+    expect(unpackPaste(packed)).toEqual({ text: "**raw**", markdown: true, source: true });
+  });
+
+  it("keeps markdown pastes without the source flag", () => {
+    const packed = packPaste({ text: "# title", markdown: true });
+    expect(unpackPaste(packed)).toEqual({ text: "# title", markdown: true });
+  });
+
   it("treats JSON documents without the envelope marker as plain text", () => {
     const raw = '{"text":"looks like an envelope"}';
     expect(unpackPaste(utf8(raw))).toEqual({ text: raw });

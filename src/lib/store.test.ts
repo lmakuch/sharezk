@@ -82,4 +82,26 @@ describe("memory store", () => {
     expect(await pruneExpiredPastes()).toBeGreaterThanOrEqual(1);
     expect(await peekPaste(another)).toBeNull();
   });
+
+  it("deletes a secret after the configured number of views", async () => {
+    const { id } = await savePaste({ ...base, maxViews: 2 });
+    expect(await peekPaste(id)).toMatchObject({ destroyAfterRead: false, maxViews: 2 });
+
+    const first = await consumePaste(id);
+    expect(first).toMatchObject({ destroyAfterRead: false, maxViews: 1 });
+    expect(await peekPaste(id)).toMatchObject({ destroyAfterRead: true, maxViews: 1 });
+
+    const second = await consumePaste(id);
+    expect(second).toMatchObject({ destroyAfterRead: true, maxViews: 0 });
+    expect(await consumePaste(id)).toBeNull();
+  });
+
+  it("caps the view limit at one when destroy-after-read is on", async () => {
+    const { id } = await savePaste({ ...base, destroyAfterRead: true, maxViews: 5 });
+    expect(await peekPaste(id)).toMatchObject({ destroyAfterRead: true, maxViews: 1 });
+
+    const consumed = await consumePaste(id);
+    expect(consumed).toMatchObject({ destroyAfterRead: true, maxViews: 0 });
+    expect(await consumePaste(id)).toBeNull();
+  });
 });

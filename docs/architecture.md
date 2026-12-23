@@ -14,7 +14,8 @@
    manifest (name, type, size, offset per file) + concatenated file bytes
    (`src/lib/bundle.ts`). The viewer unpacks the bundle after decryption.
 6. Pastes use the `sharezk-paste` envelope (`src/lib/paste-payload.ts`), which carries the
-   markdown flag and a plain-text fallback.
+   markdown/source flags and a plain-text fallback. `source` marks a markdown paste that
+   opens in the source view only (no rendered toggle).
 
 ## Viewer flow (`/p/<id>`)
 
@@ -22,11 +23,13 @@ The viewer first peeks the secret's metadata (`?peek=1`, non-consuming) and clas
 failures (expired/404, incomplete link, network with *Try again*, wrong key) instead of one
 generic error.
 
-- **Burn-after-read (no password):** a confirmation screen appears before the consuming
-  `GET`; backing out keeps the secret alive.
+- **Limited views:** secrets can cap their read count (`maxViews`; the burn-after-read switch
+  is the special case of 1). Every read decrements the counter atomically and the last
+  allowed view deletes the secret. The confirmation screen appears as soon as only one view
+  is left (no password); backing out keeps the secret alive.
 - **Password-protected:** nothing is fetched up front. The password screen carries the
-  burn-after-read warning; the consuming `GET` only happens when the password is submitted.
-  Backing out never destroys an unread secret.
+  last-view warning when only one view is left; the consuming `GET` only happens when the
+  password is submitted. Backing out never destroys an unread secret.
 - After decryption the fragment is stripped from the address bar and the link is rebuilt
   for *Copy link*. Burned links offer *Repost* instead: the decrypted content (text or
   files) is handed to the create form in memory (`src/lib/repost.ts`) to mint a fresh
@@ -65,7 +68,9 @@ ciphertext and metadata.
 
 Storage lives in `src/lib/store.ts`: PostgreSQL when `DATABASE_URL` is set (tables `pastes`
 and `settings`, created on first use, expired rows pruned opportunistically) and an
-in-memory `Map` fallback for local development. The store only ever sees ciphertext.
+in-memory `Map` fallback for local development. View limits are stored as `max_views` and
+decremented atomically on read (legacy `destroy_after_read` rows count as one view). The
+store only ever sees ciphertext.
 
 Upload size limits are admin-editable at runtime (stored in `settings`, defaults in
 `src/lib/limits.ts`, exposed via `/api/config`). The server derives its ciphertext budget

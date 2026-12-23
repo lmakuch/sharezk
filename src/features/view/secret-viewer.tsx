@@ -62,6 +62,7 @@ const CLOUD_SAVE_ENABLED = GOOGLE_DRIVE_ENABLED || DROPBOX_ENABLED;
 interface DecryptedPaste {
   kind: "paste";
   markdown?: boolean;
+  source?: boolean;
   text: string;
 }
 
@@ -135,11 +136,17 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
         });
       } else {
         const paste = unpackPaste(plain);
+        setMarkdownSource(false);
         setState({
           status: "ready",
           secret,
           shareLink,
-          content: { kind: "paste", text: paste.text, markdown: paste.markdown },
+          content: {
+            kind: "paste",
+            text: paste.text,
+            markdown: paste.markdown,
+            source: paste.source,
+          },
         });
       }
     },
@@ -486,8 +493,8 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
             </Title>
             <Text type="secondary" style={{ textAlign: "center" }}>
               {state.metadata.kind === "file" ? "This secret contains files. " : ""}
-              It is destroyed the first time it is opened and cannot be read afterwards. Do you
-              really want to open it now?
+              Only one view is left. Opening it destroys the secret and it cannot be read
+              afterwards. Do you really want to open it now?
             </Text>
           </Flex>
           <Button
@@ -573,39 +580,14 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
         title={cardTitle}
         extra={
           <Flex gap={8} wrap justify="flex-end">
-            {content.kind === "paste" ? (
-              <>
-                <Button
-                  icon={<CopyOutlined />}
-                  onClick={() => {
-                    void handleCopy(content.text);
-                  }}
-                >
-                  Copy
-                </Button>
-                <Button icon={<DownloadOutlined />} onClick={handleDownloadText}>
-                  Download .txt
-                </Button>
-                {content.markdown ? (
-                  <Button
-                    icon={markdownSource ? <EyeOutlined /> : <CodeOutlined />}
-                    onClick={() => setMarkdownSource((value) => !value)}
-                  >
-                    {markdownSource ? "Rendered" : "Source"}
-                  </Button>
-                ) : null}
-              </>
-            ) : (
+            {content.kind === "paste" && content.markdown && !content.source ? (
               <Button
-                icon={<DownloadOutlined />}
-                loading={zipping}
-                onClick={() => {
-                  void handleDownloadZip();
-                }}
+                icon={markdownSource ? <EyeOutlined /> : <CodeOutlined />}
+                onClick={() => setMarkdownSource((value) => !value)}
               >
-                Download all (.zip)
+                {markdownSource ? "Rendered" : "Source"}
               </Button>
-            )}
+            ) : null}
             {secret.destroyedAfterRead ? (
               <Tooltip title="The original link is dead after the first read. Repost hands this content to the create form for a fresh secret.">
                 <Button icon={<RetweetOutlined />} onClick={handleRepost}>
@@ -638,13 +620,28 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
         }
       >
         {content.kind === "paste" ? (
-          content.markdown && !markdownSource ? (
-            <div className="secret-paste-box">
-              <MarkdownView text={content.text} />
-            </div>
-          ) : (
-            <PasteCodeView text={content.text} />
-          )
+          <Flex vertical gap={12}>
+            {content.markdown && !content.source && !markdownSource ? (
+              <div className="secret-paste-box">
+                <MarkdownView text={content.text} />
+              </div>
+            ) : (
+              <PasteCodeView text={content.text} />
+            )}
+            <Flex align="center" justify="space-between" gap={8} wrap>
+              <Button icon={<DownloadOutlined />} onClick={handleDownloadText}>
+                Download .txt
+              </Button>
+              <Button
+                icon={<CopyOutlined />}
+                onClick={() => {
+                  void handleCopy(content.text);
+                }}
+              >
+                Copy
+              </Button>
+            </Flex>
+          </Flex>
         ) : (
           <Flex vertical gap={12}>
             {content.note ? <div className="secret-note">{content.note}</div> : null}
@@ -703,6 +700,17 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
                 </Text>
               </Flex>
             ) : null}
+            <Flex align="center" justify="space-between" gap={8} wrap>
+              <Button
+                icon={<DownloadOutlined />}
+                loading={zipping}
+                onClick={() => {
+                  void handleDownloadZip();
+                }}
+              >
+                Download all (.zip)
+              </Button>
+            </Flex>
           </Flex>
         )}
       </Card>
@@ -713,6 +721,17 @@ export function SecretViewer({ pasteId }: { pasteId: string }) {
           showIcon
           title="Destroyed after read"
           description="This secret has been removed from the server and cannot be opened again."
+        />
+      )}
+
+      {secret.remainingViews !== null && secret.remainingViews > 0 && (
+        <Alert
+          type="info"
+          showIcon
+          title="Limited views"
+          description={`This secret can still be opened ${secret.remainingViews} more ${
+            secret.remainingViews === 1 ? "time" : "times"
+          }.`}
         />
       )}
 

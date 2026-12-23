@@ -45,12 +45,13 @@ docker compose up --build
 
 ## Features
 
-- **Pastes & files** — code-style text with a live Markdown split editor, or up to 25 MB of
-  files (10 MB each) with rich previews
+- **Pastes & files** — plain text, source editor or Markdown with live preview; up to 25 MB
+  of files (10 MB each) with rich previews
 - **Zero-knowledge** — AES-GCM-256 in the browser; the key never reaches the server (Base64 Encoded in URL-Fragment)
 - **Password protection** — PBKDF2-SHA-256 (600k iterations); the link carries only the salt
-- **Destroy after read** — confirmation before the first open; the link dies afterwards
-- **TTL & delete token** — 1 hour to 30 days, revocable early via *Delete now*
+- **Destroy after read** — confirmation before the last open; the link dies afterwards
+- **TTL, max views & delete token** — 1 hour to 30 days, capped view counts, revocable
+  early via *Delete now*
 - **Repost** — re-share decrypted content from a burned link as a fresh secret
 - **Save to cloud** — Google Drive / Dropbox, fully client-side OAuth
 - **Download all as ZIP** — packed in the browser, no dependencies

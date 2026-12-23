@@ -9,6 +9,7 @@ import {
   Flex,
   Form,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
   QRCode,
@@ -32,11 +33,9 @@ import {
   FireOutlined,
   InboxOutlined,
   LockOutlined,
-  MailOutlined,
   PlusOutlined,
   QrcodeOutlined,
   SafetyCertificateOutlined,
-  SendOutlined,
   ShareAltOutlined,
   XOutlined,
 } from "@ant-design/icons";
@@ -64,22 +63,22 @@ const { Text } = Typography;
 
 type UploadMode = "paste" | "file";
 
+type PasteFormat = "text" | "source" | "markdown";
+
 interface CreateFormValues {
   ttl: number;
+  maxViews?: number | null;
   destroyAfterRead: boolean;
-  markdown: boolean;
+  format: PasteFormat;
   stripMetadata: boolean;
   passwordEnabled: boolean;
   password?: string;
-  emailEnabled: boolean;
-  email?: string;
 }
 
 interface CreatedSecret {
   id: string;
   deleteToken: string;
   link: string;
-  email?: string;
   kind: UploadMode;
   destroyAfterRead: boolean;
   passwordProtected: boolean;
@@ -93,21 +92,6 @@ const ttlOptions = [
   { value: 604800, label: "7 days" },
   { value: 2592000, label: "30 days" },
 ];
-
-function buildMailto(email: string, link: string): string {
-  const subject = "A secret was shared with you";
-  const body = [
-    "Hi,",
-    "",
-    "a secret was shared with you via sharezk.",
-    "Open the link below to reveal it:",
-    "",
-    link,
-    "",
-    "The link contains the decryption key. Do not forward it.",
-  ].join("\n");
-  return `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-}
 
 function buildTweetUrl(link: string): string {
   const text =
@@ -245,16 +229,14 @@ export function CreateSecret() {
   }, []);
 
   const destroyAfterRead = Form.useWatch("destroyAfterRead", form) ?? false;
-  const markdownEnabled = Form.useWatch("markdown", form) ?? false;
+  const format = Form.useWatch("format", form) ?? "text";
   const stripMetadataEnabled = Form.useWatch("stripMetadata", form) ?? false;
   const passwordEnabled = Form.useWatch("passwordEnabled", form) ?? false;
-  const emailEnabled = Form.useWatch("emailEnabled", form) ?? false;
 
   const fileTotalSize = fileList.reduce((sum, item) => sum + (item.originFileObj?.size ?? 0), 0);
   const totalTooLarge = mode === "file" && fileTotalSize > limits.maxTotalSizeBytes;
   const hasContent =
     mode === "paste" ? text.trim().length > 0 : fileList.length > 0 && !totalTooLarge;
-  const mailtoHref = created ? buildMailto(created.email ?? "", created.link) : undefined;
   const tweetHref = created ? buildTweetUrl(created.link) : undefined;
 
   const handleCreate = async (values: CreateFormValues) => {
@@ -266,7 +248,11 @@ export function CreateSecret() {
     let kind: UploadMode;
 
     if (mode === "paste") {
-      plain = packPaste({ text, markdown: values.markdown });
+      plain = packPaste({
+        text,
+        markdown: values.format !== "text",
+        source: values.format === "source",
+      });
       kind = "paste";
     } else {
       const files: File[] = [];
@@ -318,25 +304,18 @@ export function CreateSecret() {
         ttlSeconds: values.ttl,
         destroyAfterRead: values.destroyAfterRead,
         passwordProtected: Boolean(values.passwordEnabled),
+        maxViews: values.destroyAfterRead ? null : (values.maxViews ?? null),
       });
 
       const link = `${window.location.origin}/p/${id}#${fragment}`;
-      const email = values.emailEnabled && values.email ? values.email : undefined;
       setCreated({
         id,
         deleteToken,
         link,
-        email,
         kind,
         destroyAfterRead: values.destroyAfterRead,
         passwordProtected: Boolean(values.passwordEnabled),
       });
-
-      if (email) {
-        // Client-side handoff to the local mail app: the server never sees the
-        // recipient or the fragment (key / salt).
-        window.location.href = buildMailto(email, link);
-      }
     } catch (error) {
       message.error(
         error instanceof Error ? error.message : "Could not create the secret. Please try again.",
@@ -471,9 +450,6 @@ export function CreateSecret() {
                       Share
                     </Button>
                   ) : null}
-                  <Button icon={<SendOutlined />} href={mailtoHref}>
-                    Send via email
-                  </Button>
                   <Button
                     icon={<XOutlined />}
                     href={tweetHref}
@@ -482,19 +458,6 @@ export function CreateSecret() {
                   >
                     Post on X
                   </Button>
-                  <Popconfirm
-                    title="Delete this secret now?"
-                    description="The link will stop working immediately and cannot be restored."
-                    okText="Delete"
-                    okButtonProps={{ danger: true }}
-                    onConfirm={() => {
-                      void handleDelete();
-                    }}
-                  >
-                    <Button danger icon={<DeleteOutlined />} loading={deleting}>
-                      Delete now
-                    </Button>
-                  </Popconfirm>
                 </Flex>
                 <Alert
                   type="warning"
@@ -511,11 +474,24 @@ export function CreateSecret() {
                     This secret will be destroyed the first time it is opened.
                   </Text>
                 )}
-                <div>
+                <Flex align="center" justify="space-between" gap={8} wrap>
                   <Button icon={<PlusOutlined />} onClick={handleReset}>
                     Create another
                   </Button>
-                </div>
+                  <Popconfirm
+                    title="Delete this secret now?"
+                    description="The link will stop working immediately and cannot be restored."
+                    okText="Delete"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => {
+                      void handleDelete();
+                    }}
+                  >
+                    <Button danger icon={<DeleteOutlined />} loading={deleting}>
+                      Delete now
+                    </Button>
+                  </Popconfirm>
+                </Flex>
               </Flex>
             </Card>
 
@@ -543,11 +519,11 @@ export function CreateSecret() {
               layout="vertical"
               initialValues={{
                 ttl: 86400,
+                maxViews: null,
                 destroyAfterRead: false,
-                markdown: initialMarkdown,
+                format: initialMarkdown ? "markdown" : "text",
                 stripMetadata: true,
                 passwordEnabled: false,
-                emailEnabled: false,
               }}
               onFinish={handleCreate}
             >
@@ -562,15 +538,19 @@ export function CreateSecret() {
               />
 
               {mode === "paste" ? (
-                markdownEnabled ? (
-                  <MarkdownEditor value={text} onChange={setText} />
-                ) : (
+                format === "text" ? (
                   <Input.TextArea
                     value={text}
                     onChange={(event) => setText(event.target.value)}
                     placeholder="Paste your secret here…"
                     autoSize={{ minRows: 8, maxRows: 16 }}
                     style={{ marginTop: 16 }}
+                  />
+                ) : (
+                  <MarkdownEditor
+                    value={text}
+                    onChange={setText}
+                    showPreview={format === "markdown"}
                   />
                 )
               ) : (
@@ -651,11 +631,23 @@ export function CreateSecret() {
                 <OptionRow
                   icon={<ClockCircleOutlined />}
                   title="Delete after"
-                  description="The secret is removed automatically after this time."
+                  description="The secret is removed after this time — or after a maximum number of views."
                   control={
-                    <Form.Item name="ttl" noStyle>
-                      <Select options={ttlOptions} style={{ width: 128 }} />
-                    </Form.Item>
+                    <Flex align="center" gap={8}>
+                      <Form.Item name="maxViews" noStyle>
+                        <InputNumber
+                          min={1}
+                          max={1000}
+                          precision={0}
+                          placeholder="∞ views"
+                          disabled={destroyAfterRead}
+                          style={{ width: 104 }}
+                        />
+                      </Form.Item>
+                      <Form.Item name="ttl" noStyle>
+                        <Select options={ttlOptions} style={{ width: 128 }} />
+                      </Form.Item>
+                    </Flex>
                   }
                 />
                 <div className="settings-pair">
@@ -705,13 +697,18 @@ export function CreateSecret() {
                 {mode === "paste" ? (
                   <OptionRow
                     icon={<FileMarkdownOutlined />}
-                    title="Markdown formatting"
-                    description="Render this paste as Markdown in the viewer."
-                    active={markdownEnabled}
-                    onToggle={() => form.setFieldValue("markdown", !markdownEnabled)}
+                    title="Format"
+                    description="Text is stored as-is · Source shows the line-numbered editor · Markdown adds a live preview."
                     control={
-                      <Form.Item name="markdown" valuePropName="checked" noStyle>
-                        <Switch />
+                      <Form.Item name="format" noStyle>
+                        <Select
+                          style={{ width: 128 }}
+                          options={[
+                            { value: "text", label: "Text" },
+                            { value: "source", label: "Source" },
+                            { value: "markdown", label: "Markdown" },
+                          ]}
+                        />
                       </Form.Item>
                     }
                   />
@@ -730,37 +727,6 @@ export function CreateSecret() {
                     }
                   />
                 ) : null}
-                <OptionRow
-                  icon={<MailOutlined />}
-                  title="Send email notification"
-                  description="Notify the recipient by email."
-                  active={emailEnabled}
-                  onToggle={() => form.setFieldValue("emailEnabled", !emailEnabled)}
-                  control={
-                    <Form.Item name="emailEnabled" valuePropName="checked" noStyle>
-                      <Switch />
-                    </Form.Item>
-                  }
-                >
-                  {emailEnabled ? (
-                    <Form.Item
-                      name="email"
-                      style={{ marginBottom: 0, maxWidth: 380 }}
-                      rules={[
-                        { required: true, message: "Please enter an email address" },
-                        { type: "email", message: "Please enter a valid email address" },
-                      ]}
-                      extra="Opens your mail client with the secret link — the server never sees the recipient or the key."
-                    >
-                      <Input
-                        autoFocus
-                        prefix={<MailOutlined />}
-                        placeholder="name@example.com"
-                        autoComplete="email"
-                      />
-                    </Form.Item>
-                  ) : null}
-                </OptionRow>
               </div>
 
               <Button

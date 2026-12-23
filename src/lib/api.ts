@@ -7,6 +7,8 @@ export interface CreateSecretPayload {
   ttlSeconds: number;
   destroyAfterRead: boolean;
   passwordProtected: boolean;
+  /** Delete after this many views (ignored when `destroyAfterRead` is set). */
+  maxViews?: number | null;
 }
 
 export interface CreatedSecretResponse {
@@ -19,7 +21,10 @@ export interface SecretResponse {
   ciphertext: string;
   kind: SecretKind;
   passwordProtected: boolean;
+  /** `true` when this read consumed the last allowed view and destroyed the secret. */
   destroyedAfterRead: boolean;
+  /** Views left after this read (`null` = unlimited, `0` = destroyed by this read). */
+  remainingViews: number | null;
 }
 
 /** Non-destructive metadata returned by the peek lookup. */
@@ -27,6 +32,8 @@ export interface SecretMetadata {
   kind: SecretKind;
   passwordProtected: boolean;
   destroyAfterRead: boolean;
+  /** Remaining allowed views (`null` = unlimited). */
+  maxViews: number | null;
 }
 
 export async function readErrorDetail(response: Response): Promise<string | null> {
